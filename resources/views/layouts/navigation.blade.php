@@ -6,7 +6,7 @@
                 <!-- Logo -->
                 <div class="shrink-0 flex items-center">
                     <a href="{{ route('dashboard') }}">
-                        <img src="{{ asset('img/logo-cafeteria.png') }}" alt="Ignoto Café" class="h-20">
+                        <img src="{{ asset(config('ignoto.logo')) }}" alt="IGNOTO Café de especialidad" class="h-16 w-auto rounded-xl">
                     </a>
                 </div>
 

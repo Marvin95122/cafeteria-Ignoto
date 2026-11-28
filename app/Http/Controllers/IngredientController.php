@@ -3,7 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
+use App\Models\Product;
+use App\Support\Decimal;
+use App\Support\InventoryTransaction;
+use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class IngredientController extends Controller
 {
@@ -51,28 +56,10 @@ class IngredientController extends Controller
 
     public function store(Request $request)
     {
-    $request->validate([
-        'name' => 'required|string|max:255',
-        'unit' => 'required|string|in:g,ml,kg,l,pza',
-        'current_quantity' => 'required|numeric|min:0',
-    ]);
+        Ingredient::create($this->ingredientData($request));
 
-    $data = $request->all();
-
-    if ($data['unit'] == 'kg') {
-        $data['current_quantity'] = $data['current_quantity'] * 1000;
-        $data['unit'] = 'g';
-    }
-    
-    if ($data['unit'] == 'l') {
-        $data['current_quantity'] = $data['current_quantity'] * 1000;
-        $data['unit'] = 'ml';
-    }
-
-    Ingredient::create($data);
-
-    return redirect()->route('ingredients.index')
-        ->with('success', 'Ingrediente registrado correctamente (Convertido a unidad base).');
+        return redirect()->route('ingredients.index')
+            ->with('success', 'Ingrediente registrado correctamente (Convertido a unidad base).');
     }
 
     public function edit(Ingredient $ingredient)
@@ -82,47 +69,62 @@ class IngredientController extends Controller
 
     public function update(Request $request, Ingredient $ingredient)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'unit' => 'required|string|in:g,ml,kg,l,pza',
-            'current_quantity' => 'required|numeric|min:0',
+        $data = $this->ingredientData($request);
+        $original = $request->validate([
+            'quantity_before' => 'nullable|numeric|min:0',
+            'unit_before' => 'nullable|in:g,ml,kg,l,pza',
         ]);
 
-        $data = $request->only(['name', 'unit', 'current_quantity']);
+        InventoryTransaction::run(function () use ($ingredient, $data, $request, $original) {
+            $ingredient = Ingredient::lockForUpdate()->findOrFail($ingredient->id);
+            if (isset($original['quantity_before'], $original['unit_before'])) {
+                $before = BigDecimal::of((string) $original['quantity_before']);
+                $unchanged = $original['unit_before'] === $request->input('unit')
+                    && $before->isEqualTo((string) $request->input('current_quantity'));
 
-        if ($data['unit'] == 'kg') {
-            $data['current_quantity'] = $data['current_quantity'] * 1000;
-            $data['unit'] = 'g';
-        }
-        
-        if ($data['unit'] == 'l') {
-            $data['current_quantity'] = $data['current_quantity'] * 1000;
-            $data['unit'] = 'ml';
-        }
-
-        $data['active'] = $request->has('active');
-
-        $ingredient->update($data);
-
-        foreach ($ingredient->products as $product) {
-            if ($product->use_dynamic_stock) {
-                $nuevoStock = $product->calculated_stock;
-
-                $product->update([
-                    'stock' => $nuevoStock
-                ]);
+                if ($unchanged) {
+                    unset($data['current_quantity'], $data['unit']);
+                } elseif ($ingredient->unit !== $original['unit_before']
+                    || ! $before->isEqualTo((string) $ingredient->current_quantity)) {
+                    throw ValidationException::withMessages([
+                        'current_quantity' => 'El inventario cambió desde que abriste el ingrediente. Vuelve a abrirlo antes de ajustar la cantidad.',
+                    ]);
+                }
             }
-        }
+
+            $ingredient->update($data + ['active' => $request->has('active')]);
+            Product::refreshRecipeStock([$ingredient->id]);
+        });
 
         return redirect()->route('ingredients.index')
             ->with('success', 'Inventario actualizado y productos recalculados correctamente.');
     }
 
+    private function ingredientData(Request $request): array
+    {
+        $factor = in_array($request->input('unit'), ['kg', 'l'], true) ? 1000 : 1;
+        $data = $request->validate([
+            'name' => 'required|string|max:255',
+            'unit' => 'required|string|in:g,ml,kg,l,pza',
+            'current_quantity' => ['required', Decimal::rule(max: intdiv(Decimal::MAX_AMOUNT, $factor))],
+        ]);
+
+        $data['current_quantity'] = Decimal::format(Decimal::hundredths($data['current_quantity']) * $factor);
+        $data['unit'] = match ($data['unit']) {
+            'kg' => 'g',
+            'l' => 'ml',
+            default => $data['unit'],
+        };
+
+        return $data;
+    }
+
     public function destroy(Ingredient $ingredient)
     {
-        $ingredient->update([
-            'active' => false,
-        ]);
+        InventoryTransaction::run(function () use ($ingredient) {
+            $ingredient->update(['active' => false]);
+            Product::refreshRecipeStock([$ingredient->id]);
+        });
 
         return redirect()
             ->route('ingredients.index')
@@ -131,6 +133,10 @@ class IngredientController extends Controller
 
     public function forceDelete(Ingredient $ingredient)
     {
+        if (\App\Models\OrderItemConsumption::where('ingredient_id', $ingredient->id)->exists()) {
+            return back()->with('error', 'Este ingrediente forma parte del consumo histórico de un ticket.');
+        }
+
         if ($ingredient->products()->exists()) {
             return redirect()
                 ->route('ingredients.index')

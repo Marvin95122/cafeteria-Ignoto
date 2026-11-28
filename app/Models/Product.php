@@ -2,8 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Model;
-use App\Models\Ingredient;
 
 class Product extends Model
 {
@@ -17,6 +17,8 @@ class Product extends Model
         'use_dynamic_stock',
     ];
     
+    public const MAX_STOCK = 2_147_483_647;
+
     // Relación con Categoría
     public function category()
     {
@@ -39,34 +41,41 @@ class Product extends Model
             ->withTimestamps();
     }
 
-    /**
-     * ACCESOR INTELIGENTE PARA EL STOCK
-     * * Se usa así: $product->calculated_stock
-     * Si 'use_dynamic_stock' es true, calcula basado en ingredientes.
-     * Si es false, devuelve el stock manual de siempre.
-     */
-    public function getCalculatedStockAttribute()
+    public function getCalculatedStockAttribute(): int
     {
-        // Si no es dinámico, devolver el valor de la columna stock de la BD
-        if (!$this->use_dynamic_stock) {
-            return $this->stock;
+        if (! $this->use_dynamic_stock) {
+            return max(0, (int) $this->stock);
         }
 
-        // Si es dinámico pero no tiene ingredientes, es 0
-        if ($this->ingredients->isEmpty()) {
+        if ($this->ingredients->isEmpty() || $this->ingredients->pluck('id')->duplicates()->isNotEmpty()) {
             return 0;
         }
 
-        // Cálculo matemático
-        $possibleQuantities = $this->ingredients->map(function ($ingredient) {
-            $required = $ingredient->pivot->quantity;
-            if ($required <= 0) return 0;
-            return floor($ingredient->current_quantity / $required);
-        });
+        return $this->ingredients->min(function (Ingredient $ingredient): int {
+            $required = Decimal::hundredths($ingredient->pivot->quantity);
+            $available = $ingredient->availableHundredths();
 
-        return $possibleQuantities->min();
+            return $required && $available !== null
+                ? min(self::MAX_STOCK, intdiv($available, $required))
+                : 0;
+        });
     }
-    
+
+    public static function refreshRecipeStock(array $ingredientIds): void
+    {
+        if ($ingredientIds === []) {
+            return;
+        }
+
+        $products = self::where('use_dynamic_stock', true)
+            ->whereHas('ingredients', fn ($query) => $query->whereIn('ingredients.id', $ingredientIds))
+            ->with('ingredients')->orderBy('id')->get();
+
+        foreach ($products as $product) {
+            $product->update(['stock' => $product->calculated_stock]);
+        }
+    }
+
     public function orderItems()
     {
         return $this->hasMany(OrderItem::class);

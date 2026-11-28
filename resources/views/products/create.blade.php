@@ -153,14 +153,14 @@
                     {{-- Opción 1: Stock Manual --}}
                     <div x-show="!dynamicStock" class="transition-opacity duration-300">
                         <label class="block text-xs sm:text-sm font-bold text-stone-600 mb-1">Stock Fijo (Cantidad actual)</label>
-                        <input type="number" name="stock" value="{{ old('stock') }}" 
+                        <input type="number" name="stock" min="0" step="1" :required="!dynamicStock" :disabled="dynamicStock" value="{{ old('stock') }}"
                                class="w-full border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-amber-200 py-2.5 text-sm"
                                placeholder="Ej. 50">
-                        <p class="text-xs text-stone-400 mt-1">Usa esto si NO quieres descontar ingredientes automáticamente.</p>
+                        <p class="text-xs text-stone-400 mt-1">Los extras pueden descontar ingredientes aunque el producto lleve stock manual.</p>
                     </div>
 
                     {{-- Opción 2: Receta / Ingredientes --}}
-                    <div x-show="dynamicStock" class="transition-opacity duration-300" style="display: none;">
+                    <fieldset x-show="dynamicStock" :disabled="!dynamicStock" class="min-w-0 transition-opacity duration-300" style="display: none;">
                         <p class="text-xs sm:text-sm text-stone-500 mb-3 leading-snug">
                             Selecciona los ingredientes que componen este producto. El stock se calculará automáticamente según lo que tengas en almacén.
                         </p>
@@ -217,7 +217,7 @@
                                 No has agregado ingredientes a la receta aún.
                             </div>
                         </div>
-                    </div>
+                    </fieldset>
                 </div>
 
                 {{-- Estado del producto --}}
@@ -355,7 +355,7 @@
                 </td>
                 <td class="p-3">
                     <div class="relative">
-                        <input type="number" step="0.01" name="ingredients[${recipeIndex}][quantity]" 
+                        <input type="number" min="0.01" step="0.01" name="ingredients[${recipeIndex}][quantity]"
                             class="w-full border-stone-200 rounded text-sm py-1.5 px-2 pr-8 focus:ring-amber-500 focus:border-amber-500"
                             placeholder="0.00" required>
                         <span class="absolute right-2 top-2 text-xs text-stone-400 font-bold">${unit}</span>

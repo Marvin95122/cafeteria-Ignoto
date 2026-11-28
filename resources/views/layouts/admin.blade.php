@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>Cafetería Ignoto - Panel de Control</title>
+    <title>@yield('title', 'Ignoto Café · Administración')</title>
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +13,6 @@
     
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     
-    <script src="https://cdn.tailwindcss.com"></script>
 
     <style>
         body { font-family: 'Lato', sans-serif; }
@@ -132,17 +131,10 @@
         <aside id="sidebar"
                class="fixed inset-y-0 left-0 -translate-x-full lg:translate-x-0 lg:sticky lg:top-0 w-64 bg-amber-900 text-amber-50 shadow-2xl flex flex-col overflow-hidden transition-all duration-300 z-50 shrink-0">
             
-            <div class="p-6 flex items-center gap-3 border-b border-amber-800 cursor-pointer hover:bg-amber-800 transition-colors" onclick="toggleSidebar()" title="Colapsar/Expandir Menú">
-                <div class="h-12 w-12 rounded-full overflow-hidden bg-white shadow-md border border-white/30 flex items-center justify-center shrink-0">
-                    <img src="{{ asset('img/logo-cafeteria.png') }}"
-                        class="w-full h-full object-cover object-center"
-                        alt="Logo Ignoto Café"
-                        onerror="this.src='{{ asset('images/logo-cafeteria.png') }}'">
-                </div>
-
-                <span class="font-serif font-bold text-xl tracking-wide text-white sidebar-text whitespace-nowrap overflow-hidden transition-opacity duration-200">
-                    Ignoto Café
-                </span>
+            <div class="ignoto-menu-marca border-b border-amber-800">
+                <button type="button" onclick="toggleSidebar()" class="ignoto-menu-toggle" aria-label="Cambiar tamaño del menú" title="Cambiar tamaño del menú">
+                    <img src="{{ asset(config('ignoto.logo')) }}" alt="IGNOTO Café de especialidad" width="478" height="252">
+                </button>
             </div>
 
             <nav class="flex-1 min-h-0 py-4 space-y-5 overflow-y-auto overflow-x-hidden custom-scrollbar">

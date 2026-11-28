@@ -23,7 +23,8 @@ class Extra extends Model
     public function ingredients()
     {
         return $this->belongsToMany(Ingredient::class, 'extra_ingredient')
-                    ->withPivot('quantity')
-                    ->withTimestamps();
+            ->withPivot('quantity')
+            ->withTimestamps()
+            ->orderByPivot('id');
     }
 }

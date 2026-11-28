@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Product;
 use App\Models\Category;
 use App\Models\Extra;
 use App\Models\Ingredient;
+use App\Models\Product;
+use App\Support\Decimal;
+use App\Support\InventoryTransaction;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage; 
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class ProductController extends Controller
 {
@@ -61,207 +66,226 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'category_id' => 'required|exists:categories,id',
-            'price' => 'required|numeric|min:0',
-            'stock' => 'nullable|integer',
-            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'extras' => 'nullable|array',
-            'ingredients' => 'nullable|array',
-            'ingredients.*.quantity' => 'numeric|min:0.01',
-        ]);
+        $this->saveProduct($request);
 
-        $imagePath = null;
-        if ($request->hasFile('image')) {
-            $imagePath = $request->file('image')->store('products', 'public');
-        }
-
-        $product = Product::create([
-            'name' => $request->name,
-            'category_id' => $request->category_id,
-            'price' => $request->price,
-            'stock' => $request->stock ?? 0,
-            'image' => $imagePath,
-            'active' => $request->has('active'),
-            'use_dynamic_stock' => $request->has('use_dynamic_stock'),
-        ]);
-
-        if ($request->has('extras')) {
-            foreach ($request->extras as $extraData) {
-                if (!empty($extraData['name']) && isset($extraData['price'])) {
-                    $extra = Extra::create([
-                        'name' => $extraData['name'],
-                        'price' => $extraData['price'],
-                        'active' => true,
-                    ]);
-                    
-                    $product->extras()->attach($extra->id, [
-                        'price' => $extraData['price'],
-                        'active' => true
-                    ]);
-
-                    if (!empty($extraData['ingredient_id']) && !empty($extraData['ingredient_qty'])) {
-                        $extra->ingredients()->attach($extraData['ingredient_id'], [
-                            'quantity' => $extraData['ingredient_qty']
-                        ]);
-                    }
-                }
-            }
-        }
-
-        if ($request->has('ingredients')) {
-            foreach ($request->ingredients as $ingData) {
-                if (!empty($ingData['id']) && !empty($ingData['quantity'])) {
-                    $product->ingredients()->attach($ingData['id'], [
-                        'quantity' => $ingData['quantity']
-                    ]);
-                }
-            }
-        }
-
-        if ($product->use_dynamic_stock) {
-            $product->refresh(); 
-            $realStock = $product->calculated_stock; 
-            $product->update(['stock' => $realStock]);
-        }
-
-        return redirect()->route('products.index')
-            ->with('success', 'Producto creado correctamente.');
+        return redirect()->route('products.index')->with('success', 'Producto creado correctamente.');
     }
 
     public function edit(Product $product)
     {
         $categories = Category::where('active', true)->get();
         $ingredients = Ingredient::where('active', true)->orderBy('name')->get();
-        $product->load(['extras', 'ingredients']); 
+        $product->load(['extras.ingredients', 'ingredients']);
+
         return view('products.edit', compact('product', 'categories', 'ingredients'));
     }
 
     public function update(Request $request, Product $product)
     {
-        $request->validate([
+        $this->saveProduct($request, $product->id);
+
+        return redirect()->route('products.index')->with('success', 'Producto y extras actualizados correctamente.');
+    }
+
+    private function saveProduct(Request $request, ?int $productId = null): void
+    {
+        $request->validate(['image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120']);
+        $image = $request->file('image')?->store('products', 'public');
+
+        if ($image === false) {
+            throw ValidationException::withMessages(['image' => 'No se pudo guardar la fotografía.']);
+        }
+
+        try {
+            $previousImage = InventoryTransaction::run(function () use ($request, $productId, $image) {
+                $product = $productId ? Product::lockForUpdate()->findOrFail($productId) : new Product();
+                $dynamic = $request->boolean('use_dynamic_stock');
+                $data = $this->validateProduct($request, $dynamic);
+                $previousImage = $product->image;
+
+                $product->fill([
+                    'name' => $data['name'],
+                    'category_id' => $data['category_id'],
+                    'price' => $data['price'],
+                    'stock' => $dynamic ? 0 : $this->manualStock($product, $data),
+                    'active' => $request->boolean('active'),
+                    'use_dynamic_stock' => $dynamic,
+                    'image' => $image ?? $previousImage,
+                ])->save();
+
+                $recipe = [];
+                if ($dynamic) {
+                    foreach ($data['ingredients'] as $ingredient) {
+                        $recipe[$ingredient['id']] = ['quantity' => $ingredient['quantity']];
+                    }
+                }
+
+                // Permite sanear duplicados heredados sin modificar otros productos.
+                $recipeIds = $product->ingredients()->allRelatedIds();
+                if ($recipeIds->duplicates()->isNotEmpty()) {
+                    $product->ingredients()->detach();
+                }
+                $product->ingredients()->sync($recipe);
+
+                $existing = $productId ? $data['extras'] ?? [] : [];
+                $new = $productId ? $data['new_extras'] ?? [] : $data['extras'] ?? [];
+                $this->saveExtras($product, $existing, $new);
+
+                if ($dynamic) {
+                    $product->update(['stock' => $product->calculated_stock]);
+                }
+
+                return $previousImage;
+            });
+        } catch (Throwable $exception) {
+            if ($image) {
+                Storage::disk('public')->delete($image);
+            }
+
+            throw $exception;
+        }
+
+        if ($image && $previousImage) {
+            Storage::disk('public')->delete($previousImage);
+        }
+    }
+
+    private function validateProduct(Request $request, bool $dynamic): array
+    {
+        $activeIngredient = Rule::exists('ingredients', 'id')->where('active', true);
+        $rules = [
             'name' => 'required|string|max:255',
-            'category_id' => 'required|exists:categories,id',
-            'price' => 'required|numeric|min:0',
-            'stock' => 'nullable|integer',
-            'image' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'extras' => 'nullable|array',
-            'new_extras' => 'nullable|array',
-            'ingredients' => 'nullable|array',
-            'ingredients.*.quantity' => 'numeric|min:0.01',
+            'category_id' => 'required|integer|exists:categories,id',
+            'price' => ['required', Decimal::rule(max: Decimal::MAX_PRICE)],
+            'active' => 'sometimes|boolean',
+            'use_dynamic_stock' => 'sometimes|boolean',
+        ];
+
+        if ($dynamic) {
+            $rules += [
+                'ingredients' => 'required|array|min:1',
+                'ingredients.*' => 'required|array',
+                'ingredients.*.id' => ['required', 'integer', 'distinct', $activeIngredient],
+                'ingredients.*.quantity' => ['required', Decimal::rule(min: 1)],
+            ];
+        } else {
+            $rules['stock'] = 'required|integer|min:0|max:'.Product::MAX_STOCK;
+            $rules['stock_before'] = 'nullable|integer|min:0|max:'.Product::MAX_STOCK;
+        }
+
+        foreach (['extras', 'new_extras'] as $field) {
+            $rules += [
+                $field => 'nullable|array',
+                "{$field}.*" => 'required|array',
+                "{$field}.*.name" => 'required|string|max:255',
+                "{$field}.*.price" => ['required', Decimal::rule(max: Decimal::MAX_PRICE)],
+                "{$field}.*.active" => 'sometimes|boolean',
+                "{$field}.*.ingredient_id" => ['nullable', "required_with:{$field}.*.ingredient_qty", 'integer', $activeIngredient],
+                "{$field}.*.ingredient_qty" => ['nullable', "required_with:{$field}.*.ingredient_id", Decimal::rule(min: 1)],
+            ];
+        }
+
+        return $request->validate($rules, [
+            'stock.*' => 'Indica un stock manual entero y mayor o igual a cero.',
+            'ingredients.required' => 'Agrega al menos un ingrediente activo para la receta.',
+            'ingredients.*.id.distinct' => 'Cada ingrediente puede aparecer una sola vez por receta.',
+            'ingredients.*.id.exists' => 'Selecciona ingredientes vigentes y activos.',
+            'extras.*.ingredient_id.exists' => 'Selecciona un ingrediente activo para el extra.',
+            'new_extras.*.ingredient_id.exists' => 'Selecciona un ingrediente activo para el extra.',
+            'extras.*.ingredient_id.required_with' => 'Selecciona el ingrediente del extra o borra la cantidad.',
+            'extras.*.ingredient_qty.required_with' => 'Captura la cantidad del ingrediente del extra.',
+            'new_extras.*.ingredient_id.required_with' => 'Selecciona el ingrediente del extra o borra la cantidad.',
+            'new_extras.*.ingredient_qty.required_with' => 'Captura la cantidad del ingrediente del extra.',
         ]);
+    }
 
-        if ($request->hasFile('image')) {
-            if ($product->image) {
-                Storage::disk('public')->delete($product->image);
-            }
-            $product->image = $request->file('image')->store('products', 'public');
+    private function manualStock(Product $product, array $data): int
+    {
+        $stock = (int) $data['stock'];
+        if (! isset($data['stock_before']) || $product->use_dynamic_stock || $product->stock === null) {
+            return $stock;
         }
 
-        $product->update([
-            'name' => $request->name,
-            'category_id' => $request->category_id,
-            'price' => $request->price,
-            'stock' => $request->stock,
-            'active' => $request->has('active'),
-            'use_dynamic_stock' => $request->input('use_dynamic_stock') == '1',
-        ]);
-
-        $idsToKeep = [];
-
-        // A) ACTUALIZAR EXTRAS EXISTENTES
-        if ($request->has('extras')) {
-            foreach ($request->extras as $id => $data) {
-                $extra = Extra::find($id);
-                if ($extra) {
-                    $extra->update([
-                        'name' => $data['name'], 
-                        'price' => $data['price'], 
-                        'active' => isset($data['active'])
-                    ]);
-                    
-                    $product->extras()->updateExistingPivot($id, [
-                        'price' => $data['price'], 
-                        'active' => isset($data['active'])
-                    ]);
-
-                    if (!empty($data['ingredient_id']) && !empty($data['ingredient_qty'])) {
-                        $extra->ingredients()->sync([
-                            $data['ingredient_id'] => ['quantity' => $data['ingredient_qty']]
-                        ]);
-                    } else {
-                        $extra->ingredients()->detach();
-                    }
-
-                    $idsToKeep[] = $id;
-                }
-            }
+        $before = (int) $data['stock_before'];
+        if ($stock === $before) {
+            return (int) $product->stock;
         }
 
-        // B) NUEVO: GUARDAR EXTRAS NUEVOS AL EDITAR (El bug que detectaste)
-        if ($request->has('new_extras')) {
-            foreach ($request->new_extras as $newExtra) {
-                if (!empty($newExtra['name']) && isset($newExtra['price'])) {
-                    $extra = Extra::create([
-                        'name' => $newExtra['name'],
-                        'price' => $newExtra['price'],
-                        'active' => true,
-                    ]);
-                    
-                    $product->extras()->attach($extra->id, [
-                        'price' => $newExtra['price'],
-                        'active' => true
-                    ]);
+        if ($before !== (int) $product->stock) {
+            throw ValidationException::withMessages([
+                'stock' => 'El stock cambió desde que abriste el producto. Vuelve a abrirlo antes de ajustar la cantidad.',
+            ]);
+        }
 
-                    if (!empty($newExtra['ingredient_id']) && !empty($newExtra['ingredient_qty'])) {
-                        $extra->ingredients()->attach($newExtra['ingredient_id'], [
-                            'quantity' => $newExtra['ingredient_qty']
-                        ]);
-                    }
-                    
-                    $idsToKeep[] = $extra->id;
-                }
+        return $stock;
+    }
+
+    private function saveExtras(Product $product, array $existing, array $new): void
+    {
+        $attached = $product->extras()->with('ingredients')->get();
+        $byId = $attached->keyBy('id');
+
+        foreach ($existing as $id => $data) {
+            $extra = $byId->get($id);
+            if (! $extra) {
+                throw ValidationException::withMessages(['extras' => 'Uno de los extras no pertenece a este producto.']);
+            }
+
+            $active = (bool) ($data['active'] ?? false);
+            $changes = ['price' => $data['price'], 'active' => $active];
+            if ($attached->where('id', $id)->count() > 1) {
+                $product->extras()->detach($id);
+                $product->extras()->attach($id, $changes);
+            } else {
+                $product->extras()->updateExistingPivot($id, $changes);
+            }
+
+            $extra->name = $data['name'];
+            if (! $extra->products()->where('products.id', '!=', $product->id)->exists()) {
+                $extra->fill($changes);
+            }
+            $extra->save();
+
+            $this->updateExtraIngredient($extra, $data);
+        }
+
+        foreach ($byId->except(array_keys($existing)) as $extra) {
+            $product->extras()->updateExistingPivot($extra->id, ['active' => false]);
+            if (! $extra->products()->where('products.id', '!=', $product->id)->exists()) {
+                $extra->update(['active' => false]);
             }
         }
 
-        $currentExtraIds = $product->extras()->pluck('extras.id')->toArray();
-        $idsToDeactivate = array_diff($currentExtraIds, $idsToKeep);
+        foreach ($new as $data) {
+            $extra = Extra::create(['name' => $data['name'], 'price' => $data['price'], 'active' => true]);
+            $product->extras()->attach($extra->id, ['price' => $data['price'], 'active' => true]);
+            $this->updateExtraIngredient($extra, $data);
+        }
+    }
 
-        if (!empty($idsToDeactivate)) {
-            foreach ($idsToDeactivate as $extraId) {
-                $product->extras()->updateExistingPivot($extraId, [
-                    'active' => false,
-                ]);
+    private function updateExtraIngredient(Extra $extra, array $data): void
+    {
+        if (! array_key_exists('ingredient_id', $data) && ! array_key_exists('ingredient_qty', $data)) {
+            return;
+        }
 
-                $extra = Extra::find($extraId);
+        $ingredientId = $data['ingredient_id'] ?? null;
+        $recipe = $extra->ingredients->skip(1)->mapWithKeys(
+            fn (Ingredient $ingredient) => [$ingredient->id => ['quantity' => $ingredient->pivot->quantity]]
+        )->all();
 
-                if ($extra) {
-                    $extra->update([
-                        'active' => false,
-                    ]);
-                }
+        if ($ingredientId !== null) {
+            if (isset($recipe[$ingredientId])) {
+                throw ValidationException::withMessages(['extras' => 'Ese ingrediente ya forma parte del extra.']);
             }
+            $recipe[$ingredientId] = ['quantity' => $data['ingredient_qty']];
         }
 
-        $ingredientsToSync = [];
-        if ($request->has('ingredients')) {
-            foreach ($request->ingredients as $ingData) {
-                if (!empty($ingData['id']) && !empty($ingData['quantity'])) {
-                    $ingredientsToSync[$ingData['id']] = ['quantity' => $ingData['quantity']];
-                }
-            }
-        }
-        $product->ingredients()->sync($ingredientsToSync);
-
-        if ($product->use_dynamic_stock) {
-            $product->refresh();
-            $realStock = $product->calculated_stock;
-            $product->update(['stock' => $realStock]);
+        if ($extra->ingredients->pluck('id')->duplicates()->isNotEmpty()) {
+            $extra->ingredients()->detach();
         }
 
-        return redirect()->route('products.index')
-            ->with('success', 'Producto y extras actualizados correctamente.');
+        $extra->ingredients()->sync($recipe);
     }
 
     public function destroy(Product $product)
@@ -277,31 +301,34 @@ class ProductController extends Controller
 
     public function forceDelete(Product $product)
     {
-        if ($product->orderItems()->exists()) {
-            return redirect()
-                ->route('products.index')
-                ->with('error', 'No puedes eliminar definitivamente este producto porque ya fue usado en ventas o tickets. Puedes mantenerlo desactivado.');
-        }
-
-        if ($product->image) {
-            Storage::disk('public')->delete($product->image);
-        }
-
-        $extras = $product->extras()->get();
-
-        $product->ingredients()->detach();
-        $product->extras()->detach();
-
-        foreach ($extras as $extra) {
-            if (! $extra->products()->exists()) {
-                $extra->delete();
+        $deleted = InventoryTransaction::run(function () use ($product) {
+            $product = Product::lockForUpdate()->findOrFail($product->id);
+            if ($product->orderItems()->exists()) {
+                return null;
             }
+
+            $extras = $product->extras()->get();
+            $product->delete();
+
+            foreach ($extras as $extra) {
+                if (! $extra->products()->exists()) {
+                    $extra->delete();
+                }
+            }
+
+            return $product;
+        });
+
+        if ($deleted === null) {
+            return redirect()->route('products.index')
+                ->with('error', 'No puedes eliminar un producto que figura en un ticket. Puedes mantenerlo desactivado.');
         }
 
-        $product->delete();
+        if ($deleted->image) {
+            Storage::disk('public')->delete($deleted->image);
+        }
 
-        return redirect()
-            ->route('products.index')
+        return redirect()->route('products.index')
             ->with('success', 'Producto eliminado definitivamente porque no tenía historial de ventas.');
     }
 }

@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderItem extends Model
 {
@@ -12,13 +14,27 @@ class OrderItem extends Model
         'quantity', 
         'unit_price', 
         'subtotal', 
-        'extras'
+        'extras',
+        'product_name',
+        'manual_stock_units',
     ];
 
     // Convierte automaticamente el texto JSON de la base de datos a un Array de PHP
     protected $casts = [
         'extras' => 'array',
     ];
+
+    public function consumptions(): HasMany
+    {
+        return $this->hasMany(OrderItemConsumption::class);
+    }
+
+    public function getSoldUnitTotalAttribute(): string
+    {
+        $subtotal = Decimal::hundredths($this->subtotal) ?? 0;
+
+        return Decimal::format(intdiv($subtotal, max(1, $this->quantity)));
+    }
 
     // Relacion: Este detalle pertenece a una orden general
     public function order()

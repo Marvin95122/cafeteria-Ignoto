@@ -147,6 +147,11 @@
                     <p class="text-xs text-stone-400 mt-1">
                         Este correo se usa para iniciar sesión en el sistema.
                     </p>
+                    @unless (auth()->user()->hasVerifiedEmail())
+                        <a href="{{ route('verification.notice') }}" class="mt-2 inline-block text-sm font-semibold text-amber-900 underline">
+                            Verificar correo electrónico
+                        </a>
+                    @endunless
                 </div>
 
                 {{-- AVISO --}}

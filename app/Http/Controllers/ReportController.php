@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Order;
 use App\Models\Expense;
 use Carbon\Carbon;
+use App\Services\CashRegisterTotals;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Exports\SalesReportExport;
@@ -12,7 +13,14 @@ use Maatwebsite\Excel\Facades\Excel;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Models\CashRegister;
 use App\Models\CashRegisterAdjustment;
+use App\Models\OrderRefundResolution;
 use App\Exports\CashReportExport;
+use App\Exports\ExecutiveOperationsExport;
+use App\Services\ExecutiveOperations;
+use App\Support\Decimal;
+use App\Support\ExecutiveReport;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Validator;
 
 class ReportController extends Controller
 {
@@ -21,84 +29,238 @@ class ReportController extends Controller
         return view('reports.index');
     }
 
+    public function operational(Request $request, ExecutiveOperations $reports, string $section)
+    {
+        return view('reports.operational', $this->operationalData($request, $reports, $section));
+    }
+
+    public function operationalExcel(Request $request, ExecutiveOperations $reports, string $section)
+    {
+        $data = $this->operationalData($request, $reports, $section);
+
+        return Excel::download(new ExecutiveOperationsExport($data), $data['filename'].'.xlsx');
+    }
+
+    public function operationalPdf(Request $request, ExecutiveOperations $reports, string $section)
+    {
+        $data = $this->operationalData($request, $reports, $section);
+
+        return $this->downloadPdf('reports.operational_pdf', $data, $data['filename'].'.pdf');
+    }
+
+    private function operationalData(Request $request, ExecutiveOperations $reports, string $section): array
+    {
+        $period = $request->input('period', 'mes');
+        if (! in_array($period, ['hoy', 'semana', 'mes', 'bimestre', 'trimestre', 'semestre', 'anio', 'personalizado'], true)) {
+            $period = 'mes';
+        }
+        [$start, $end] = $this->reportDates($request, $period);
+        $range = ['startDate' => $start, 'endDate' => $end, 'statusFilter' => 'todas', 'search' => ''];
+        $previousRange = array_replace($range, ExecutiveReport::previousRange($range));
+        [$slug, $title, $description] = ExecutiveOperations::ROUTES[$section];
+        $build = fn (array $dates, bool $details) => $section === 'general'
+            ? $reports->general($dates, $this->salesSectionTotals($dates), $this->cashSectionTotals($dates), $details)
+            : $reports->run($section, $dates, $details);
+        $current = $build($range, true);
+        $previous = $build($previousRange, false);
+        $comparisonRows = [];
+        foreach ($current['metrics'] as $key => $metric) {
+            if ($metric['periodic']) {
+                $comparisonRows[] = ExecutiveReport::comparisonRow(
+                    $metric['label'], $metric['unit'], $metric['value'], $previous['metrics'][$key]['value']
+                );
+            }
+        }
+
+        $from = $start->toDateString();
+        $to = $end->toDateString();
+
+        return $current + [
+            'section' => $section,
+            'title' => $title,
+            'heading' => match ($section) {
+                'general' => 'Reporte general',
+                'vip' => 'Reporte de clientes VIP',
+                default => 'Reporte de '.mb_strtolower($title),
+            },
+            'description' => $description,
+            'period' => $period,
+            'from' => $from,
+            'to' => $to,
+            'periodLabel' => $start->format('d/m/Y').' - '.$end->format('d/m/Y'),
+            'comparisonPeriod' => $previousRange['periodLabel'],
+            'comparisonRows' => $comparisonRows,
+            'filterSummary' => ['Zona de fechas' => config('app.timezone')],
+            'generatedAt' => Carbon::now('America/Mexico_City')->format('d/m/Y H:i T'),
+            'generatedBy' => $request->user()->name,
+            'filename' => "Reporte_{$slug}_{$from}_{$to}",
+        ];
+    }
+
     public function sales(Request $request)
     {
-        $filters = $this->resolveSalesFilters($request);
-        $data = $this->buildSalesReportData($request, $filters, true);
-
-        return view('reports.sales', $data);
+        return view('reports.sales', $this->salesData($request, true));
     }
 
     public function salesExcel(Request $request)
     {
-        $filters = $this->resolveSalesFilters($request);
+        $data = $this->salesData($request, false);
 
-        $data = $this->buildSalesReportData($request, $filters, false);
-
-        $data['generatedBy'] = auth()->user()->name ?? 'Sistema';
-        $data['generatedAt'] = now()->format('d/m/Y H:i');
-
-        $filename = 'Reporte_Ventas_' . $filters['from'] . '_' . $filters['to'] . '.xlsx';
+        $filename = 'Reporte_Ventas_' . $data['from'] . '_' . $data['to'] . '.xlsx';
 
         return Excel::download(new SalesReportExport($data), $filename);
     }
 
     public function salesPdf(Request $request)
     {
-        $filters = $this->resolveSalesFilters($request);
+        $data = $this->salesData($request, false);
 
-        $data = $this->buildSalesReportData($request, $filters, false);
+        $filename = 'Reporte_Ventas_' . $data['from'] . '_' . $data['to'] . '.pdf';
 
-        $data['generatedBy'] = auth()->user()->name ?? 'Sistema';
-        $data['generatedAt'] = now()->format('d/m/Y H:i');
-        $data['logoBase64'] = $this->reportLogoBase64();
-
-        $filename = 'Reporte_Ventas_' . $filters['from'] . '_' . $filters['to'] . '.pdf';
-
-        $pdf = Pdf::loadView('reports.sales_pdf', $data)
-            ->setPaper('a4', 'landscape');
-
-        return $pdf->download($filename);
+        return $this->downloadPdf('reports.sales_pdf', $data, $filename);
     }
 
     public function cash(Request $request)
     {
-        $filters = $this->resolveCashFilters($request);
-        $data = $this->buildCashReportData($request, $filters, true);
-
-        return view('reports.cash', $data);
+        return view('reports.cash', $this->cashData($request, true));
     }
 
     public function cashExcel(Request $request)
     {
-        $filters = $this->resolveCashFilters($request);
+        $data = $this->cashData($request, false);
 
-        $data = $this->buildCashReportData($request, $filters, false);
-
-        $data['generatedBy'] = auth()->user()->name ?? 'Sistema';
-        $data['generatedAt'] = now()->format('d/m/Y H:i');
-
-        $filename = 'Reporte_Caja_' . $filters['from'] . '_' . $filters['to'] . '.xlsx';
+        $filename = 'Reporte_Caja_' . $data['from'] . '_' . $data['to'] . '.xlsx';
 
         return Excel::download(new CashReportExport($data), $filename);
     }
 
     public function cashPdf(Request $request)
     {
-        $filters = $this->resolveCashFilters($request);
+        $data = $this->cashData($request, false);
 
-        $data = $this->buildCashReportData($request, $filters, false);
+        $filename = 'Reporte_Caja_' . $data['from'] . '_' . $data['to'] . '.pdf';
 
-        $data['generatedBy'] = auth()->user()->name ?? 'Sistema';
-        $data['generatedAt'] = now()->format('d/m/Y H:i');
+        return $this->downloadPdf('reports.cash_pdf', $data, $filename);
+    }
+
+    private function downloadPdf(string $view, array $data, string $filename)
+    {
         $data['logoBase64'] = $this->reportLogoBase64();
-
-        $filename = 'Reporte_Caja_' . $filters['from'] . '_' . $filters['to'] . '.pdf';
-
-        $pdf = Pdf::loadView('reports.cash_pdf', $data)
-            ->setPaper('a4', 'landscape');
+        $pdf = Pdf::loadView($view, $data)->setPaper('a4', 'landscape');
+        $pdf->render();
+        $dompdf = $pdf->getDomPDF();
+        $canvas = $dompdf->getCanvas();
+        $font = $dompdf->getFontMetrics()->getFont('DejaVu Sans');
+        $canvas->page_text($canvas->get_width() - 104, $canvas->get_height() - 24, 'Página {PAGE_NUM} de {PAGE_COUNT}', $font, 8);
 
         return $pdf->download($filename);
+    }
+
+    private function salesData(Request $request, bool $paginate): array
+    {
+        $filters = $this->resolveSalesFilters($request);
+        $data = $this->buildSalesReportData($filters, $paginate);
+        $range = ExecutiveReport::previousRange($filters);
+        $previous = $this->salesSectionTotals($range, $filters['paymentFilter']);
+
+        return $data + ExecutiveReport::presentation('sales', $data, $previous, $range['periodLabel'], $request->user()->name);
+    }
+
+    private function cashData(Request $request, bool $paginate): array
+    {
+        $filters = $this->resolveCashFilters($request);
+        $data = $this->buildCashReportData($filters, $paginate);
+        $range = ExecutiveReport::previousRange($filters);
+        $previous = $this->cashSectionTotals(array_replace($filters, $range));
+
+        return $data + ExecutiveReport::presentation('cash', $data, $previous, $range['periodLabel'], $request->user()->name);
+    }
+
+    private function cashSectionTotals(array $filters): array
+    {
+        $rows = $this->cashRegisterQuery($filters)->with(['expenses', 'orders.latestStateChange'])->get()
+            ->map(fn ($register) => CashRegisterTotals::for($register, $register->orders, $register->expenses) + ['status' => $register->status]);
+        $counted = $rows->where('status', 'cerrada')->whereNotNull('actual_cash');
+
+        return [
+            'cashFlow' => (float) Decimal::format($rows->sum('cash_flow_cents')),
+            'expensesTotal' => (float) $rows->sum('total_expenses'),
+            'totalCuts' => $rows->count(),
+            'differenceTotal' => $counted->isEmpty() ? null : (float) $counted->sum('difference'),
+            'pendingExpectedTotal' => (float) $rows->where('status', 'abierta')->sum('expected_cash'),
+        ];
+    }
+
+    private function salesSectionTotals(array $range, string $payment = 'todos'): array
+    {
+        $orders = $this->completedOrdersQuery($range['startDate'], $range['endDate'], $payment)->get(['payment_method', 'total']);
+        $expenses = (float) Expense::where('status', 'activo')->whereBetween('created_at', [$range['startDate'], $range['endDate']])->sum('amount');
+        $money = (float) $orders->whereIn('payment_method', ['efectivo', 'tarjeta'])->sum('total');
+
+        return [
+            'realIncome' => $money,
+            'totalOperatedSales' => $money + (float) $orders->where('payment_method', 'puntos')->sum('total'),
+            'completedOrdersCount' => $orders->count(),
+            'operatingProfit' => $this->periodOperatingProfit($range['startDate'], $range['endDate'], $expenses),
+        ];
+    }
+
+    private function completedOrdersQuery(Carbon $start, Carbon $end, string $payment): Builder
+    {
+        return Order::whereBetween('created_at', [$start, $end])->where('status', 'completado')
+            ->when($payment !== 'todos', fn ($query) => $query->where('payment_method', $payment));
+    }
+
+    private function periodOperatingProfit(Carbon $start, Carbon $end, float $activeExpenses): float
+    {
+        $monetaryIncome = $this->completedOrdersQuery($start, $end, 'todos')
+            ->whereIn('payment_method', ['efectivo', 'tarjeta'])
+            ->sum('total');
+
+        return round($monetaryIncome - $activeExpenses, 2);
+    }
+
+    private function cashRegisterQuery(array $filters): Builder
+    {
+        $query = CashRegister::whereBetween('opened_at', [$filters['startDate'], $filters['endDate']]);
+        if ($filters['statusFilter'] !== 'todas') {
+            $query->where('status', $filters['statusFilter']);
+        }
+        if ($filters['search'] !== '') {
+            $this->applyCashSearch($query, $filters['search']);
+        }
+
+        return $query;
+    }
+
+    private function searchText(Request $request): string
+    {
+        $search = $request->input('search');
+
+        return is_string($search) ? trim($search) : '';
+    }
+
+    private function reportDates(Request $request, string $period): array
+    {
+        $today = Carbon::today();
+        if ($period !== 'personalizado') {
+            return $this->datesForQuickPeriod($period, $today);
+        }
+
+        $dates = Validator::make([
+            'from' => $request->input('from', $today->copy()->startOfMonth()->toDateString()),
+            'to' => $request->input('to', $today->toDateString()),
+        ], [
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d', 'after_or_equal:from'],
+        ], [
+            'from.*' => 'Selecciona una fecha inicial válida.',
+            'to.date_format' => 'Selecciona una fecha final válida.',
+            'to.after_or_equal' => 'La fecha final debe ser igual o posterior a la inicial.',
+            'to.required' => 'Selecciona la fecha final.',
+        ])->validate();
+
+        return [Carbon::parse($dates['from'])->startOfDay(), Carbon::parse($dates['to'])->endOfDay()];
     }
 
     private function resolveCashFilters(Request $request): array
@@ -106,7 +268,7 @@ class ReportController extends Controller
         $period = $request->input('period', 'mes');
         $groupBy = $request->input('group_by', 'dia');
         $statusFilter = $request->input('status', 'todas');
-        $search = trim($request->input('search', ''));
+        $search = $this->searchText($request);
 
         $allowedPeriods = ['hoy', 'semana', 'mes', 'bimestre', 'trimestre', 'semestre', 'anio', 'personalizado'];
         $allowedGroups = ['dia', 'semana', 'mes', 'bimestre', 'trimestre', 'semestre', 'anio'];
@@ -124,21 +286,7 @@ class ReportController extends Controller
             $statusFilter = 'todas';
         }
 
-        $today = Carbon::today();
-
-        if ($period === 'personalizado') {
-            $from = $request->input('from', $today->copy()->startOfMonth()->toDateString());
-            $to = $request->input('to', $today->toDateString());
-
-            $startDate = Carbon::parse($from)->startOfDay();
-            $endDate = Carbon::parse($to)->endOfDay();
-        } else {
-            [$startDate, $endDate] = $this->datesForQuickPeriod($period, $today);
-        }
-
-        if ($startDate->gt($endDate)) {
-            $endDate = $startDate->copy()->endOfDay();
-        }
+        [$startDate, $endDate] = $this->reportDates($request, $period);
 
         return [
             'period' => $period,
@@ -152,7 +300,7 @@ class ReportController extends Controller
         ];
     }
 
-    private function buildCashReportData(Request $request, array $filters, bool $paginate = true): array
+    private function buildCashReportData(array $filters, bool $paginate): array
     {
         $startDate = $filters['startDate'];
         $endDate = $filters['endDate'];
@@ -160,17 +308,9 @@ class ReportController extends Controller
         $search = $filters['search'];
         $groupBy = $filters['groupBy'];
 
-        $cashRegistersQuery = CashRegister::with(['user', 'closedBy', 'expenses', 'adjustments.user'])
-            ->whereBetween('opened_at', [$startDate, $endDate])
+        $cashRegistersQuery = $this->cashRegisterQuery($filters)
+            ->with(['user', 'closedBy', 'expenses', 'orders.latestStateChange', 'adjustments.user'])
             ->orderByDesc('opened_at');
-
-        if ($statusFilter !== 'todas') {
-            $cashRegistersQuery->where('status', $statusFilter);
-        }
-
-        if ($search !== '') {
-            $this->applyCashSearch($cashRegistersQuery, $search);
-        }
 
         $cashRegisters = $paginate
             ? (clone $cashRegistersQuery)->paginate(10)->withQueryString()
@@ -191,13 +331,22 @@ class ReportController extends Controller
         });
 
         $totalCuts = $cutRows->count();
-        $openCuts = $cutRows->where('status', 'abierta')->count();
-        $closedCuts = $cutRows->where('status', 'cerrada')->count();
+        $openCutRows = $cutRows->where('status', 'abierta');
+        $closedCutRows = $cutRows->where('status', 'cerrada');
+        $openCuts = $openCutRows->count();
+        $closedCuts = $closedCutRows->count();
+        $countedClosedRows = $closedCutRows->filter(fn ($row) => $row['actual_cash'] !== null);
 
         $openingTotal = (float) $cutRows->sum('opening_amount');
         $expectedTotal = (float) $cutRows->sum('expected_cash');
-        $actualTotal = (float) $cutRows->sum('actual_cash');
-        $differenceTotal = (float) $cutRows->sum('difference');
+        $expectedClosedTotal = (float) $closedCutRows->sum('expected_cash');
+        $pendingExpectedTotal = (float) $openCutRows->sum('expected_cash');
+        $actualTotal = $countedClosedRows->isNotEmpty()
+            ? (float) $countedClosedRows->sum('actual_cash')
+            : null;
+        $differenceTotal = $countedClosedRows->isNotEmpty()
+            ? (float) $countedClosedRows->sum('difference')
+            : null;
 
         $salesCashTotal = (float) $cutRows->sum('sales_cash');
         $salesCardTotal = (float) $cutRows->sum('sales_card');
@@ -210,9 +359,24 @@ class ReportController extends Controller
 
         $cutsWithPositiveDifference = $cutRows->filter(fn ($row) => $row['difference'] > 0)->count();
         $cutsWithNegativeDifference = $cutRows->filter(fn ($row) => $row['difference'] < 0)->count();
-        $cutsWithoutDifference = $cutRows->filter(fn ($row) => (float) $row['difference'] === 0.0)->count();
+        $cutsWithoutDifference = $cutRows->filter(fn ($row) => $row['difference'] !== null && $row['difference'] == 0)->count();
 
-        $cashFlow = $salesCashTotal - $expensesTotal;
+        $cashFlow = (float) Decimal::format($cutRows->sum('cash_flow_cents'));
+        $refundQuery = OrderRefundResolution::with(['refund.order:id,cash_register_id', 'user:id,name'])
+            ->where('kind', 'confirmado')->whereBetween('created_at', [$startDate, $endDate]);
+        if ($statusFilter !== 'todas' || $search !== '') {
+            $refundQuery->whereHas('cashRegister', function ($register) use ($statusFilter, $search) {
+                if ($statusFilter !== 'todas') {
+                    $register->where('status', $statusFilter);
+                }
+                if ($search !== '') {
+                    $this->applyCashSearch($register, $search);
+                }
+            });
+        }
+        $refundEntries = $refundQuery->latest('created_at')->orderByDesc('order_refund_id')->get();
+        $cashRefundTotal = Decimal::format($refundEntries->where('refund.method', 'efectivo')->sum('confirmed_cents'));
+        $cardRefundTotal = Decimal::format($refundEntries->where('refund.method', 'tarjeta')->sum('confirmed_cents'));
 
         $cashByPeriod = $this->cashByPeriod($cutRows, $groupBy, $startDate, $endDate);
 
@@ -244,7 +408,10 @@ class ReportController extends Controller
         $executiveSummary = $this->makeCashExecutiveSummary(
             $totalCuts,
             $closedCuts,
+            $openCuts,
             $expectedTotal,
+            $expectedClosedTotal,
+            $pendingExpectedTotal,
             $actualTotal,
             $differenceTotal,
             $salesCashTotal,
@@ -265,6 +432,8 @@ class ReportController extends Controller
 
             'openingTotal' => $openingTotal,
             'expectedTotal' => $expectedTotal,
+            'expectedClosedTotal' => $expectedClosedTotal,
+            'pendingExpectedTotal' => $pendingExpectedTotal,
             'actualTotal' => $actualTotal,
             'differenceTotal' => $differenceTotal,
 
@@ -282,6 +451,9 @@ class ReportController extends Controller
             'cutsWithoutDifference' => $cutsWithoutDifference,
 
             'cashFlow' => $cashFlow,
+            'refundEntries' => $refundEntries,
+            'cashRefundTotal' => $cashRefundTotal,
+            'cardRefundTotal' => $cardRefundTotal,
             'cashByPeriod' => $cashByPeriod,
             'topDifferences' => $topDifferences,
             'recentAdjustments' => $recentAdjustments,
@@ -294,34 +466,7 @@ class ReportController extends Controller
 
     private function cashRegisterReportRow(CashRegister $cashRegister): array
     {
-        $start = $cashRegister->opened_at;
-        $end = $cashRegister->closed_at ?? now();
-
-        $orders = Order::where('created_at', '>=', $start)
-            ->where('created_at', '<=', $end)
-            ->get();
-
-        $completedOrders = $orders->where('status', 'completado');
-        $cancelledOrders = $orders->where('status', 'cancelado');
-
-        $salesCash = (float) $completedOrders->where('payment_method', 'efectivo')->sum('total');
-        $salesCard = (float) $completedOrders->where('payment_method', 'tarjeta')->sum('total');
-        $salesPoints = (float) $completedOrders->where('payment_method', 'puntos')->sum('total');
-
-        $activeExpenses = $cashRegister->expenses->where('status', 'activo');
-        $cancelledExpenses = $cashRegister->expenses->where('status', 'cancelado');
-
-        $expensesTotal = (float) $activeExpenses->sum('amount');
-
-        $expectedCash = (float) $cashRegister->opening_amount + $salesCash - $expensesTotal;
-
-        $actualCash = $cashRegister->actual_amount !== null
-            ? (float) $cashRegister->actual_amount
-            : null;
-
-        $difference = $actualCash !== null
-            ? $actualCash - $expectedCash
-            : 0;
+        $totals = CashRegisterTotals::for($cashRegister, $cashRegister->orders, $cashRegister->expenses);
 
         return [
             'id' => $cashRegister->id,
@@ -331,17 +476,18 @@ class ReportController extends Controller
             'opened_by' => $cashRegister->user->name ?? 'Usuario no disponible',
             'closed_by' => $cashRegister->closedBy->name ?? 'Sin cierre',
             'opening_amount' => (float) $cashRegister->opening_amount,
-            'expected_cash' => $expectedCash,
-            'actual_cash' => $actualCash,
-            'difference' => $difference,
-            'sales_cash' => $salesCash,
-            'sales_card' => $salesCard,
-            'sales_points' => $salesPoints,
-            'expenses_total' => $expensesTotal,
-            'completed_orders_count' => $completedOrders->count(),
-            'cancelled_orders_count' => $cancelledOrders->count(),
-            'active_expenses_count' => $activeExpenses->count(),
-            'cancelled_expenses_count' => $cancelledExpenses->count(),
+            'expected_cash' => (float) $totals['expected_cash'],
+            'actual_cash' => $totals['actual_cash'] === null ? null : (float) $totals['actual_cash'],
+            'difference' => $totals['difference'] === null ? null : (float) $totals['difference'],
+            'sales_cash' => (float) $totals['sales_cash'],
+            'cash_flow_cents' => $totals['cash_flow_cents'],
+            'sales_card' => (float) $totals['sales_card'],
+            'sales_points' => (float) $totals['sales_points'],
+            'expenses_total' => (float) $totals['total_expenses'],
+            'completed_orders_count' => $totals['orders_count'],
+            'cancelled_orders_count' => $totals['cancelled_orders_count'],
+            'active_expenses_count' => $totals['expenses_count'],
+            'cancelled_expenses_count' => $totals['cancelled_expenses_count'],
             'adjustments_count' => $cashRegister->adjustments->count(),
             'notes' => $cashRegister->notes,
         ];
@@ -349,16 +495,22 @@ class ReportController extends Controller
 
     private function cashByPeriod($cutRows, string $groupBy, Carbon $startDate, Carbon $endDate)
     {
+        $emptyBucket = fn (string $label) => [
+            'label' => $label,
+            'expected_total' => 0,
+            'expected_closed' => 0,
+            'pending_open' => 0,
+            'actual' => null,
+            'difference' => null,
+            'cuts' => 0,
+            'closed_cuts' => 0,
+            'open_cuts' => 0,
+        ];
+
         $buckets = [];
 
         foreach ($this->periodBuckets($startDate, $endDate, $groupBy) as $key => $label) {
-            $buckets[$key] = [
-                'label' => $label,
-                'expected' => 0,
-                'actual' => 0,
-                'difference' => 0,
-                'cuts' => 0,
-            ];
+            $buckets[$key] = $emptyBucket($label);
         }
 
         foreach ($cutRows as $row) {
@@ -366,19 +518,24 @@ class ReportController extends Controller
             $key = $this->groupKey($openedAt, $groupBy);
 
             if (!isset($buckets[$key])) {
-                $buckets[$key] = [
-                    'label' => $this->groupLabel($openedAt, $groupBy),
-                    'expected' => 0,
-                    'actual' => 0,
-                    'difference' => 0,
-                    'cuts' => 0,
-                ];
+                $buckets[$key] = $emptyBucket($this->groupLabel($openedAt, $groupBy));
             }
 
-            $buckets[$key]['expected'] += (float) $row['expected_cash'];
-            $buckets[$key]['actual'] += (float) ($row['actual_cash'] ?? 0);
-            $buckets[$key]['difference'] += (float) $row['difference'];
+            $buckets[$key]['expected_total'] += (float) $row['expected_cash'];
             $buckets[$key]['cuts']++;
+
+            if ($row['status'] === 'cerrada') {
+                $buckets[$key]['expected_closed'] += (float) $row['expected_cash'];
+                $buckets[$key]['closed_cuts']++;
+
+                if ($row['actual_cash'] !== null) {
+                    $buckets[$key]['actual'] = ($buckets[$key]['actual'] ?? 0) + (float) $row['actual_cash'];
+                    $buckets[$key]['difference'] = ($buckets[$key]['difference'] ?? 0) + (float) $row['difference'];
+                }
+            } else {
+                $buckets[$key]['pending_open'] += (float) $row['expected_cash'];
+                $buckets[$key]['open_cuts']++;
+            }
         }
 
         return collect($buckets)->values();
@@ -407,22 +564,31 @@ class ReportController extends Controller
     private function makeCashExecutiveSummary(
         int $totalCuts,
         int $closedCuts,
+        int $openCuts,
         float $expectedTotal,
-        float $actualTotal,
-        float $differenceTotal,
+        float $expectedClosedTotal,
+        float $pendingExpectedTotal,
+        ?float $actualTotal,
+        ?float $differenceTotal,
         float $salesCashTotal,
         float $expensesTotal,
         int $adjustmentsCount
     ): string {
-        $differenceText = $differenceTotal > 0
-            ? 'sobrante'
-            : ($differenceTotal < 0 ? 'faltante' : 'sin diferencia acumulada');
+        $closedComparison = $actualTotal === null || $differenceTotal === null
+            ? 'No hay cortes cerrados con conteo para comparar el efectivo.'
+            : 'En los cortes cerrados, el efectivo esperado fue de $' . number_format($expectedClosedTotal, 2) .
+                ', el contado fue de $' . number_format($actualTotal, 2) .
+                ' y la diferencia fue de $' . number_format($differenceTotal, 2) . '.';
 
-        return "Durante el periodo seleccionado se registraron {$totalCuts} corte(s) de caja, de los cuales {$closedCuts} están cerrados. " .
-            "El efectivo esperado acumulado fue de $" . number_format($expectedTotal, 2) .
-            " y el efectivo contado acumulado fue de $" . number_format($actualTotal, 2) .
-            ". La diferencia acumulada fue de $" . number_format($differenceTotal, 2) .
-            " ({$differenceText}). Las ventas en efectivo sumaron $" . number_format($salesCashTotal, 2) .
+        $pendingText = $openCuts > 0
+            ? 'El efectivo esperado de los cortes abiertos, $' . number_format($pendingExpectedTotal, 2) .
+                ', permanece pendiente de conteo.'
+            : 'No hay efectivo pendiente de conteo en cortes abiertos.';
+
+        return "Durante el periodo seleccionado se registraron {$totalCuts} corte(s) de caja: {$closedCuts} cerrado(s) y {$openCuts} abierto(s). " .
+            "El efectivo esperado total, considerando cortes abiertos y cerrados, fue de $" . number_format($expectedTotal, 2) . ". " .
+            $closedComparison . ' ' . $pendingText .
+            " Las ventas completadas en efectivo sumaron $" . number_format($salesCashTotal, 2) .
             " y los gastos activos sumaron $" . number_format($expensesTotal, 2) .
             ". Se registraron {$adjustmentsCount} corrección(es) administrativa(s) en los cortes consultados.";
     }
@@ -450,7 +616,7 @@ class ReportController extends Controller
         $groupBy = $request->input('group_by', 'dia');
         $paymentFilter = $request->input('payment_method', 'todos');
         $statusFilter = $request->input('status', 'todos');
-        $search = trim($request->input('search', ''));
+        $search = $this->searchText($request);
 
         $allowedPeriods = ['hoy', 'semana', 'mes', 'bimestre', 'trimestre', 'semestre', 'anio', 'personalizado'];
         $allowedGroups = ['dia', 'semana', 'mes', 'bimestre', 'trimestre', 'semestre', 'anio'];
@@ -473,21 +639,7 @@ class ReportController extends Controller
             $statusFilter = 'todos';
         }
 
-        $today = Carbon::today();
-
-        if ($period === 'personalizado') {
-            $from = $request->input('from', $today->copy()->startOfMonth()->toDateString());
-            $to = $request->input('to', $today->toDateString());
-
-            $startDate = Carbon::parse($from)->startOfDay();
-            $endDate = Carbon::parse($to)->endOfDay();
-        } else {
-            [$startDate, $endDate] = $this->datesForQuickPeriod($period, $today);
-        }
-
-        if ($startDate->gt($endDate)) {
-            $endDate = $startDate->copy()->endOfDay();
-        }
+        [$startDate, $endDate] = $this->reportDates($request, $period);
 
         return [
             'period' => $period,
@@ -547,7 +699,7 @@ class ReportController extends Controller
         };
     }
 
-    private function buildSalesReportData(Request $request, array $filters, bool $paginate = true): array
+    private function buildSalesReportData(array $filters, bool $paginate): array
     {
         $startDate = $filters['startDate'];
         $endDate = $filters['endDate'];
@@ -585,14 +737,12 @@ class ReportController extends Controller
         | Ventas y cancelaciones
         |--------------------------------------------------------------------------
         */
-        $baseCompletedQuery = Order::whereBetween('created_at', [$startDate, $endDate])
-            ->where('status', 'completado');
+        $baseCompletedQuery = $this->completedOrdersQuery($startDate, $endDate, $paymentFilter);
 
         $baseCancelledQuery = Order::whereBetween('created_at', [$startDate, $endDate])
             ->where('status', 'cancelado');
 
         if ($paymentFilter !== 'todos') {
-            $baseCompletedQuery->where('payment_method', $paymentFilter);
             $baseCancelledQuery->where('payment_method', $paymentFilter);
         }
 
@@ -642,7 +792,7 @@ class ReportController extends Controller
         $expensesCount = $activeExpenses->count();
         $cancelledExpensesCount = $cancelledExpenses->count();
 
-        $operatingProfit = $realIncome - $expensesTotal;
+        $operatingProfit = $this->periodOperatingProfit($startDate, $endDate, $expensesTotal);
 
         /*
         |--------------------------------------------------------------------------
@@ -728,9 +878,9 @@ class ReportController extends Controller
     {
         $query = DB::table('order_items')
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
-            ->join('products', 'order_items.product_id', '=', 'products.id')
+            ->leftJoin('products', 'order_items.product_id', '=', 'products.id')
             ->select(
-                'products.name',
+                DB::raw("COALESCE(order_items.product_name, products.name, 'Producto histórico') as name"),
                 DB::raw('SUM(order_items.quantity) as total_sold'),
                 DB::raw('SUM(order_items.subtotal) as total_revenue')
             )
@@ -742,7 +892,7 @@ class ReportController extends Controller
         }
 
         return $query
-            ->groupBy('products.name')
+            ->groupByRaw("COALESCE(order_items.product_name, products.name, 'Producto histórico')")
             ->orderByDesc('total_sold')
             ->limit(10)
             ->get()
@@ -797,12 +947,12 @@ class ReportController extends Controller
             $buckets[$this->groupKey($cursor, $groupBy)] = $this->groupLabel($cursor, $groupBy);
 
             $cursor = match ($groupBy) {
-                'semana' => $cursor->copy()->addWeek()->startOfWeek(),
-                'mes' => $cursor->copy()->addMonth()->startOfMonth(),
-                'bimestre' => $cursor->copy()->addMonths(2)->startOfMonth(),
-                'trimestre' => $cursor->copy()->addQuarter()->startOfQuarter(),
-                'semestre' => $cursor->copy()->addMonths(6)->startOfMonth(),
-                'anio' => $cursor->copy()->addYear()->startOfYear(),
+                'semana' => $cursor->copy()->startOfWeek()->addWeek(),
+                'mes' => $cursor->copy()->startOfMonth()->addMonth(),
+                'bimestre' => $cursor->copy()->startOfMonth()->addMonths($cursor->month % 2 === 0 ? 1 : 2),
+                'trimestre' => $cursor->copy()->startOfQuarter()->addQuarter(),
+                'semestre' => $cursor->copy()->startOfYear()->addMonths($cursor->month <= 6 ? 6 : 12),
+                'anio' => $cursor->copy()->startOfYear()->addYear(),
                 default => $cursor->copy()->addDay(),
             };
         }
@@ -938,9 +1088,8 @@ class ReportController extends Controller
             number_format($realIncome, 2) .
             ". {$paymentText} {$productText} Se registraron {$cancelledOrdersCount} ticket(s) cancelados por un monto de $" .
             number_format($cancelledOrdersAmount, 2) .
-            ". La utilidad operativa estimada fue de $" .
-            number_format($operatingProfit, 2) .
-            " después de descontar gastos activos.";
+            ". La utilidad operativa estimada de todo el periodo fue de " .
+            ExecutiveReport::format($operatingProfit, 'money') . ".";
     }
 
     private function applyTicketSearch($query, string $search): void
@@ -964,6 +1113,7 @@ class ReportController extends Controller
     private function reportLogoBase64(): ?string
     {
         $paths = [
+            public_path(config('ignoto.logo')),
             public_path('img/logo-cafeteria.png'),
             public_path('images/logo-cafeteria.png'),
         ];

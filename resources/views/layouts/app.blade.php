@@ -13,7 +13,6 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-        <script src="https://cdn.tailwindcss.com"></script>
         <style>
             .font-serif { font-family: 'Playfair Display', serif; }
             .font-sans { font-family: 'Lato', sans-serif; }

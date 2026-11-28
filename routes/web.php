@@ -9,6 +9,7 @@ use App\Http\Controllers\IngredientController;
 use App\Http\Controllers\PosController;
 use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\ReportController;
+use App\Services\ExecutiveOperations;
 
 Route::get('/', function () {
     return redirect()->route('login');
@@ -80,6 +81,7 @@ Route::middleware(['auth', 'role:admin,gerente'])->group(function () {
     Route::get('/vip-management', [App\Http\Controllers\VipManagementController::class, 'index'])->name('vip.index');
     Route::post('/vip-management/settings', [App\Http\Controllers\VipManagementController::class, 'updateSettings'])->name('vip.settings.update');
     Route::post('/vip-management/customer', [App\Http\Controllers\VipManagementController::class, 'storeCustomer'])->name('vip.customer.store');
+    Route::get('/vip-management/customer/{customer}/movimientos', [App\Http\Controllers\VipManagementController::class, 'history'])->name('vip.customer.history');
     Route::put('/vip-management/customer/{customer}', [App\Http\Controllers\VipManagementController::class, 'updateCustomer'])->name('vip.customer.update');
     Route::delete('/vip-management/customer/{customer}/force-delete', [App\Http\Controllers\VipManagementController::class, 'forceDeleteCustomer'])->name('vip.customer.force-delete');
     Route::delete('/vip-management/customer/{customer}', [App\Http\Controllers\VipManagementController::class, 'destroyCustomer'])->name('vip.customer.destroy');
@@ -109,6 +111,15 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('/reportes/caja', [ReportController::class, 'cash'])->name('reports.cash');
     Route::get('/reportes/caja/excel', [ReportController::class, 'cashExcel'])->name('reports.cash.excel');
     Route::get('/reportes/caja/pdf', [ReportController::class, 'cashPdf'])->name('reports.cash.pdf');
+
+    foreach (ExecutiveOperations::ROUTES as $section => [$slug]) {
+        Route::get("/reportes/{$slug}", [ReportController::class, 'operational'])
+            ->defaults('section', $section)->name("reports.{$section}");
+        Route::get("/reportes/{$slug}/excel", [ReportController::class, 'operationalExcel'])
+            ->defaults('section', $section)->name("reports.{$section}.excel");
+        Route::get("/reportes/{$slug}/pdf", [ReportController::class, 'operationalPdf'])
+            ->defaults('section', $section)->name("reports.{$section}.pdf");
+    }
 });
 
 require __DIR__.'/auth.php';

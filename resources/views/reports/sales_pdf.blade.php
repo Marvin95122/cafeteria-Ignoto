@@ -25,7 +25,7 @@
 
         .header {
             width: 100%;
-            border-bottom: 3px solid #78350f;
+            border-bottom: 3px solid #715587;
             padding-bottom: 10px;
             margin-bottom: 12px;
         }
@@ -62,7 +62,7 @@
 
         .report-title {
             font-size: 24px;
-            color: #78350f;
+            color: #715587;
             font-weight: bold;
             margin: 0;
             line-height: 1.1;
@@ -88,7 +88,7 @@
         }
 
         .section-title {
-            background: #78350f;
+            background: #715587;
             color: #fff;
             padding: 7px 9px;
             font-weight: bold;
@@ -139,14 +139,15 @@
         .red { color: #dc2626; }
         .blue { color: #1d4ed8; }
         .purple { color: #7e22ce; }
-        .amber { color: #b45309; }
+        .amber { color: #715587; }
 
         .two-columns {
             width: 100%;
             border-collapse: collapse;
         }
 
-        .two-columns td {
+        .two-columns > tbody > tr > td,
+        .two-columns > tr > td {
             width: 50%;
             vertical-align: top;
             padding: 0 5px;
@@ -229,17 +230,13 @@
 
         .bar-fill {
             height: 12px;
-            background: #b45309;
+            background: #715587;
         }
 
         .bar-fill-green { background: #16a34a; }
-        .bar-fill-blue { background: #2563eb; }
+        .bar-fill-blue { background: #49678c; }
         .bar-fill-purple { background: #7c3aed; }
         .bar-fill-red { background: #dc2626; }
-
-        .page-break {
-            page-break-before: always;
-        }
 
         .small-muted {
             color: #78716c;
@@ -258,6 +255,7 @@
             text-align: center;
         }
     </style>
+    @include('reports.partials.pdf-style')
 </head>
 
 <body>
@@ -268,43 +266,7 @@
 
 <div class="page">
 
-    {{-- ENCABEZADO --}}
-    <div class="header">
-        <table class="header-table">
-            <tr>
-                <td class="logo-cell">
-                    @if($logoBase64)
-                        <div class="logo-circle">
-                            <img src="{{ $logoBase64 }}" alt="Logo">
-                        </div>
-                    @endif
-                </td>
-
-                <td class="title-cell">
-                    <h1 class="report-title">Reporte de ventas</h1>
-                    <p class="report-subtitle">
-                        Cafetería Ignoto · Periodo analizado: <strong>{{ $periodLabel }}</strong>
-                    </p>
-                </td>
-
-                <td class="meta-cell">
-                    <div><strong>Generado por:</strong> {{ $generatedBy }}</div>
-                    <div><strong>Fecha de generación:</strong> {{ $generatedAt }}</div>
-                    <div><strong>Periodo:</strong> {{ ucfirst($period) }}</div>
-                    <div><strong>Agrupación:</strong> {{ ucfirst($groupBy) }}</div>
-                    <div><strong>Método:</strong> {{ ucfirst($paymentFilter) }}</div>
-                </td>
-            </tr>
-        </table>
-    </div>
-
-    {{-- INTERPRETACIÓN --}}
-    <div class="section">
-        <div class="section-title">Interpretación ejecutiva</div>
-        <div class="box">
-            {{ $executiveSummary }}
-        </div>
-    </div>
+    @include('reports.partials.pdf-heading', ['heading' => 'Reporte de ventas'])
 
     {{-- RESUMEN --}}
     <div class="section">
@@ -331,9 +293,9 @@
                     </td>
 
                     <td>
-                        <div class="metric-label">Utilidad operativa</div>
-                        <div class="metric-value blue">${{ number_format($operatingProfit, 2) }}</div>
-                        <div class="metric-help">Ingresos - gastos</div>
+                        <div class="metric-label">Utilidad operativa estimada</div>
+                        <div class="metric-value blue">{{ \App\Support\ExecutiveReport::format($operatingProfit, 'money') }}</div>
+                        <div class="metric-help">Periodo completo</div>
                     </td>
 
                     <td>
@@ -378,6 +340,16 @@
         </div>
     </div>
 
+    @include('reports.partials.pdf-comparison')
+
+    {{-- INTERPRETACIÓN --}}
+    <div class="section">
+        <div class="section-title">Interpretación ejecutiva</div>
+        <div class="box">
+            {{ $executiveSummary }}
+        </div>
+    </div>
+
     {{-- ANÁLISIS --}}
     <table class="two-columns">
         <tr>
@@ -385,12 +357,12 @@
                 <div class="section">
                     <div class="section-title">Ventas por periodo</div>
                     <div class="box">
-                        @forelse($salesByPeriod as $row)
-                            @php
-                                $maxSales = max(1, collect($salesByPeriod)->max('sales'));
-                                $width = $maxSales > 0 ? (($row['sales'] / $maxSales) * 100) : 0;
-                            @endphp
-
+                        @php
+                            $chartRows = $salesByPeriod->filter(fn ($row) => $row['orders'] > 0)->take(-12);
+                            $maxSales = max(1, $chartRows->max('sales'));
+                        @endphp
+                        <p class="small-muted">Hasta los 12 intervalos más recientes con ventas.</p>
+                        @forelse($chartRows as $row)
                             <div class="bar-row">
                                 <div class="bar-label">
                                     <strong>{{ $row['label'] }}</strong>
@@ -398,7 +370,7 @@
                                     · {{ $row['orders'] }} ticket(s)
                                 </div>
                                 <div class="bar-track">
-                                    <div class="bar-fill" style="width: {{ $width }}%;"></div>
+                                    <div class="bar-fill" style="width: {{ $row['sales'] / $maxSales * 100 }}%;"></div>
                                 </div>
                             </div>
                         @empty
@@ -436,194 +408,183 @@
         </tr>
     </table>
 
-    {{-- PRODUCTOS Y GASTOS --}}
-    <table class="two-columns">
-        <tr>
-            <td>
-                <div class="section">
-                    <div class="section-title">Productos más vendidos</div>
-                    <div class="box">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Producto</th>
-                                    <th class="text-center">Unidades</th>
-                                    <th class="text-right">Ingreso</th>
-                                    <th class="text-right">Part.</th>
-                                </tr>
-                            </thead>
+    <table class="data-table detail-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Productos más vendidos', 'columns' => 4])
+            <tr>
+                <th>Producto</th>
+                <th class="text-center">Unidades</th>
+                <th class="text-right">Ingreso</th>
+                <th class="text-right">Part.</th>
+            </tr>
+        </thead>
 
-                            <tbody>
-                                @forelse($topProducts as $product)
-                                    <tr>
-                                        <td>{{ $product->name }}</td>
-                                        <td class="text-center">{{ $product->total_sold }}</td>
-                                        <td class="text-right">${{ number_format($product->total_revenue, 2) }}</td>
-                                        <td class="text-right">{{ number_format($product->percentage, 1) }}%</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="4" class="text-center small-muted">Sin productos vendidos.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </td>
-
-            <td>
-                <div class="section">
-                    <div class="section-title">Gastos por categoría</div>
-                    <div class="box">
-                        <table class="data-table">
-                            <thead>
-                                <tr>
-                                    <th>Categoría</th>
-                                    <th class="text-center">Gastos</th>
-                                    <th class="text-right">Monto</th>
-                                    <th class="text-right">Part.</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                @forelse($expensesByCategory as $expenseCategory)
-                                    <tr>
-                                        <td>{{ $expenseCategory['category'] }}</td>
-                                        <td class="text-center">{{ $expenseCategory['count'] }}</td>
-                                        <td class="text-right">${{ number_format($expenseCategory['amount'], 2) }}</td>
-                                        <td class="text-right">{{ number_format($expenseCategory['percentage'], 1) }}%</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="4" class="text-center small-muted">Sin gastos activos.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </td>
-        </tr>
+        <tbody>
+            @forelse($topProducts as $product)
+                <tr>
+                    <td>{{ $product->name }}</td>
+                    <td class="text-center">{{ $product->total_sold }}</td>
+                    <td class="text-right">${{ number_format($product->total_revenue, 2) }}</td>
+                    <td class="text-right">{{ number_format($product->percentage, 1) }}%</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="4" class="text-center small-muted">Sin productos vendidos.</td>
+                </tr>
+            @endforelse
+        </tbody>
     </table>
 
-    {{-- DETALLE DE TICKETS --}}
-    <div class="section page-break">
-        <div class="section-title">Detalle de tickets</div>
-        <div class="box">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Ticket</th>
-                        <th>Fecha</th>
-                        <th>Cajero</th>
-                        <th>Cliente</th>
-                        <th>Método</th>
-                        <th>Estado</th>
-                        <th class="text-right">Total</th>
-                    </tr>
-                </thead>
+    <table class="data-table detail-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Gastos por categoría', 'columns' => 4])
+            <tr>
+                <th>Categoría</th>
+                <th class="text-center">Gastos</th>
+                <th class="text-right">Monto</th>
+                <th class="text-right">Part.</th>
+            </tr>
+        </thead>
 
-                <tbody>
-                    @forelse($orders as $order)
-                        <tr>
-                            <td>#{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</td>
-                            <td>{{ $order->created_at->format('d/m/Y h:i A') }}</td>
-                            <td>{{ $order->user->name ?? 'Caja' }}</td>
-                            <td>{{ $order->customer->name ?? 'Público general' }}</td>
-                            <td>{{ strtoupper($order->payment_method) }}</td>
-                            <td>
-                                @if($order->status === 'completado')
-                                    <span class="badge badge-green">Completado</span>
-                                @else
-                                    <span class="badge badge-red">Cancelado</span>
-                                @endif
-                            </td>
-                            <td class="text-right">${{ number_format($order->total, 2) }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7" class="text-center small-muted">No se encontraron tickets.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+        <tbody>
+            @forelse($expensesByCategory as $expenseCategory)
+                <tr>
+                    <td>{{ $expenseCategory['category'] }}</td>
+                    <td class="text-center">{{ $expenseCategory['count'] }}</td>
+                    <td class="text-right">${{ number_format($expenseCategory['amount'], 2) }}</td>
+                    <td class="text-right">{{ number_format($expenseCategory['percentage'], 1) }}%</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="4" class="text-center small-muted">Sin gastos activos.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
 
-    {{-- CANCELACIONES --}}
-    <div class="section">
-        <div class="section-title">Cancelaciones</div>
-        <div class="box">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Ticket</th>
-                        <th>Fecha</th>
-                        <th>Cajero</th>
-                        <th>Canceló</th>
-                        <th>Acción</th>
-                        <th>Motivo</th>
-                        <th class="text-right">Monto</th>
-                    </tr>
-                </thead>
+    <table class="data-table detail-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Detalle de tickets', 'columns' => 7])
+            <tr>
+                <th>Ticket</th>
+                <th>Fecha</th>
+                <th>Cajero</th>
+                <th>Cliente</th>
+                <th>Método</th>
+                <th>Estado</th>
+                <th class="text-right">Total</th>
+            </tr>
+        </thead>
 
-                <tbody>
-                    @forelse($cancelledOrders as $order)
-                        <tr>
-                            <td>#{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</td>
-                            <td>{{ $order->created_at->format('d/m/Y h:i A') }}</td>
-                            <td>{{ $order->user->name ?? 'Caja' }}</td>
-                            <td>{{ $order->canceller->name ?? 'No registrado' }}</td>
-                            <td>{{ $order->cancellation_action ?? 'Sin acción' }}</td>
-                            <td>{{ $order->cancellation_reason ?? 'Sin motivo' }}</td>
-                            <td class="text-right">${{ number_format($order->total, 2) }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7" class="text-center small-muted">No hubo cancelaciones.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+        <tbody>
+            @forelse($orders as $order)
+                <tr>
+                    <td>#{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</td>
+                    <td>{{ $order->created_at->format('d/m/Y h:i A') }}</td>
+                    <td>{{ $order->user->name ?? 'Caja' }}</td>
+                    <td>{{ $order->customer->name ?? 'Público general' }}</td>
+                    <td>{{ strtoupper($order->payment_method) }}</td>
+                    <td>
+                        @if($order->status === 'completado')
+                            <span class="badge badge-green">Completado</span>
+                        @else
+                            <span class="badge badge-red">Cancelado</span>
+                        @endif
+                    </td>
+                    <td class="text-right">${{ number_format($order->total, 2) }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="7" class="text-center small-muted">No se encontraron tickets.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
 
-    {{-- GASTOS --}}
-    <div class="section">
-        <div class="section-title">Gastos del periodo</div>
-        <div class="box">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Fecha</th>
-                        <th>Registró</th>
-                        <th>Categoría</th>
-                        <th>Descripción</th>
-                        <th>Estado</th>
-                        <th class="text-right">Monto</th>
-                    </tr>
-                </thead>
+    <table class="data-table detail-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Cancelaciones', 'columns' => 7])
+            <tr>
+                <th>Ticket</th>
+                <th>Fecha</th>
+                <th>Cajero</th>
+                <th>Canceló</th>
+                <th>Acción</th>
+                <th>Motivo</th>
+                <th class="text-right">Monto</th>
+            </tr>
+        </thead>
 
-                <tbody>
-                    @forelse($expenses as $expense)
-                        <tr>
-                            <td>{{ $expense->created_at->format('d/m/Y h:i A') }}</td>
-                            <td>{{ $expense->user->name ?? 'Usuario' }}</td>
-                            <td>{{ $expense->category ?? 'Sin categoría' }}</td>
-                            <td>{{ $expense->description }}</td>
-                            <td>{{ strtoupper($expense->status) }}</td>
-                            <td class="text-right">${{ number_format($expense->amount, 2) }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="6" class="text-center small-muted">No hubo gastos en este periodo.</td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
+        <tbody>
+            @forelse($cancelledOrders as $order)
+                <tr>
+                    <td>#{{ str_pad($order->id, 5, '0', STR_PAD_LEFT) }}</td>
+                    <td>{{ $order->created_at->format('d/m/Y h:i A') }}</td>
+                    <td>{{ $order->user->name ?? 'Caja' }}</td>
+                    <td>{{ $order->canceller->name ?? 'No registrado' }}</td>
+                    <td>{{ $order->cancellation_action ?? 'Sin acción' }}</td>
+                    <td>{{ $order->cancellation_reason ?? 'Sin motivo' }}</td>
+                    <td class="text-right">${{ number_format($order->total, 2) }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="7" class="text-center small-muted">No hubo cancelaciones.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <table class="data-table detail-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Gastos del periodo', 'columns' => 6])
+            <tr>
+                <th>Fecha</th>
+                <th>Registró</th>
+                <th>Categoría</th>
+                <th>Descripción</th>
+                <th>Estado</th>
+                <th class="text-right">Monto</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            @forelse($expenses as $expense)
+                <tr>
+                    <td>{{ $expense->created_at->format('d/m/Y h:i A') }}</td>
+                    <td>{{ $expense->user->name ?? 'Usuario' }}</td>
+                    <td>{{ $expense->category ?? 'Sin categoría' }}</td>
+                    <td>{{ $expense->description }}</td>
+                    <td>{{ strtoupper($expense->status) }}</td>
+                    <td class="text-right">${{ number_format($expense->amount, 2) }}</td>
+                </tr>
+            @empty
+                <tr>
+                    <td colspan="6" class="text-center small-muted">No hubo gastos en este periodo.</td>
+                </tr>
+            @endforelse
+        </tbody>
+    </table>
+
+    <table class="pdf-table">
+        <thead>
+            @include('reports.partials.pdf-table-heading', ['title' => 'Detalle de ventas por intervalo', 'columns' => 3])
+            <tr>
+                <th scope="col">Intervalo</th>
+                <th scope="col" class="number">Ventas operadas</th>
+                <th scope="col" class="number">Tickets</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($salesByPeriod as $row)
+                <tr>
+                    <td>{{ $row['label'] }}</td>
+                    <td class="number">{{ \App\Support\ExecutiveReport::format($row['sales'], 'money') }}</td>
+                    <td class="number">{{ $row['orders'] }}</td>
+                </tr>
+            @endforeach
+        </tbody>
+    </table>
+
 
 </div>
 
