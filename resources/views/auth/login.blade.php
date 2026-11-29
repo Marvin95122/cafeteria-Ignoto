@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Acceso - Cafetería Ignoto</title>
     
-    <script src="https://cdn.tailwindcss.com"></script>
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Lato:wght@400;700&display=swap" rel="stylesheet">
     
     <style>
@@ -20,10 +20,7 @@
         
         <div class="hidden lg:block relative w-1/2 bg-cover bg-center" 
              style="background-image: url('{{ asset('images/fondo-login.png') }}');">
-            <div class="absolute inset-0 bg-black bg-opacity-40"></div> <div class="absolute inset-0 flex flex-col justify-center items-center text-white p-12 text-center">
-                <h2 class="text-5xl font-bold mb-6">El aroma que inspira</h2>
-                <p class="text-xl font-light">Bienvenido al sistema de gestión de tu cafetería favorita.</p>
-            </div>
+            <div class="absolute inset-0 bg-amber-950/40"></div>
         </div>
 
         <div class="w-full lg:w-1/2 flex items-center justify-center p-8 bg-white">
@@ -31,19 +28,19 @@
                 
                 <div class="text-center">
                     <div class="mx-auto h-24 w-auto flex items-center justify-center mb-6">
-                        <img src="{{ asset('images/logo-cafeteria.png') }}" alt="Logo Cafetería" class="h-full object-contain">
+                        <img src="{{ asset(config('ignoto.logo')) }}" alt="IGNOTO Café de especialidad" class="h-full object-contain rounded-xl">
                     </div>
                     
                     <h1 class="text-3xl font-bold text-amber-900 tracking-tight">
-                        Cafetería Ignoto
+                        Acceso a Ignoto Café
                     </h1>
                     <p class="mt-2 text-sm text-stone-500">
-                        Ingresa tus credenciales para iniciar sesion
+                        Ingresa tus credenciales para iniciar sesión
                     </p>
                 </div>
 
                 @if (session('status'))
-                    <div class="mb-4 font-medium text-sm text-green-600 text-center">
+                    <div role="status" class="mb-4 font-medium text-sm text-green-600 text-center">
                         {{ session('status') }}
                     </div>
                 @endif
@@ -85,6 +82,11 @@
                             Iniciar Sesión
                         </button>
                     </div>
+                    <p class="text-center">
+                        <a href="{{ route('password.request') }}" class="text-sm font-semibold text-amber-900 underline">
+                            ¿Olvidaste tu contraseña?
+                        </a>
+                    </p>
                 </form>
             </div>
         </div>

@@ -1,59 +1,59 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# IGNOTO CAFÉ
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Punto de venta para cafetería en Laravel 12, Blade, Alpine.js y Tailwind CSS 3. Incluye inventario con receta y venta manual, caja, auditoría de puntos VIP y seis reportes ejecutivos con exportaciones PDF y Excel.
 
-## About Laravel
+## Instalación local en Windows
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+Usa PHP 8.4 con PDO SQLite, SQLite3, MBString, XML, GD y ZIP, Composer 2 y Node 22.12 o posterior de la rama 22. Abre PowerShell en la raíz del repositorio.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+```powershell
+composer install --no-interaction
+npm ci
+npm run build
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+    php artisan key:generate
+}
+```
 
-## Learning Laravel
+Respalda tu SQLite antes de actualizar. Configura la aplicación para usar una **copia de trabajo**. Sustituye la ruta de origen del ejemplo por la de tu copia local respaldada.
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+```powershell
+$originDb = 'C:\ruta\a\tu\copia-local.sqlite'
+$workingDb = Join-Path $PWD.Path 'storage\app\private\ignoto-local.sqlite'
+if (-not (Test-Path -LiteralPath $workingDb)) {
+    Copy-Item -LiteralPath $originDb -Destination $workingDb
+}
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+$env:APP_URL = 'http://127.0.0.1:8000'
+$env:DB_CONNECTION = 'sqlite'
+$env:DB_URL = 'null'
+$env:DB_DATABASE = $workingDb
+$env:DB_FOREIGN_KEYS = 'true'
 
-## Laravel Sponsors
+php artisan config:clear
+php artisan migrate:status
+php artisan migrate
+php artisan serve --host=127.0.0.1 --port=8000
+```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+En una instalación nueva puedes crear un archivo vacío en `$workingDb` antes de migrar. Para dar de alta el primer administrador, define `IGNOTO_ADMIN_EMAIL` y `IGNOTO_ADMIN_PASSWORD` mediante variables de entorno privadas y ejecuta `php artisan db:seed --class=AdminUserSeeder`. Una copia histórica ya configurada conserva sus cuentas.
 
-### Premium Partners
+El repositorio conserva las imágenes históricas que ya están versionadas en `public/storage`. Usa esa carpeta tal como llega en el clon. La aplicación conserva también los originales en `storage/app/public`.
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+## Operación
 
-## Contributing
+Desde Caja o el detalle del corte, abre **Cancelar** en la fila del ticket. Elige devolución de insumos si su consumo histórico es verificable o merma si fueron utilizados y perdidos. El efectivo se devuelve desde la caja abierta y se registra como salida. En tarjeta, realiza antes la devolución en la terminal externa. Los tickets pagados con puntos pueden reactivarse si cumplen las condiciones de inventario y saldo.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+**Reportes** está disponible para el Administrador. Los filtros de Ventas afectan las ventas y los ingresos del medio elegido. La utilidad operativa estimada usa efectivo y tarjeta completados y gastos activos del periodo completo.
 
-## Code of Conduct
+## Pruebas
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+PHPUnit usa SQLite en memoria y archivos desechables para los casos de concurrencia.
 
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+```powershell
+php vendor/bin/phpunit
+php artisan view:cache
+php artisan view:clear
+```

@@ -6,6 +6,8 @@ use App\Models\Ingredient;
 use App\Models\InventoryMovement;
 use App\Models\CashRegister;
 use App\Models\Expense;
+use App\Support\Decimal;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -20,11 +22,11 @@ class InventoryMovementController extends Controller
 
         $activeRegister = CashRegister::where('status', 'abierta')->first();
 
-        $query = InventoryMovement::with(['ingredient', 'user'])
-            ->latest();
+        $query = InventoryMovement::forLedger()->with(['ingredient', 'user', 'orderStateChange'])
+            ->latest()->orderByDesc('id');
 
         if ($request->filled('type') && $request->type !== 'all') {
-            $query->where('type', $request->type);
+            $query->forDisplayType($request->string('type')->toString());
         }
 
         if ($request->filled('search')) {
@@ -33,6 +35,7 @@ class InventoryMovementController extends Controller
                     $ingredientQuery->where('name', 'like', '%' . $request->search . '%');
                 })
                 ->orWhere('reason', 'like', '%' . $request->search . '%')
+                ->orWhereHas('orderStateChange', fn ($event) => $event->where('reason', 'like', '%' . $request->search . '%'))
                 ->orWhereHas('user', function ($userQuery) use ($request) {
                     $userQuery->where('name', 'like', '%' . $request->search . '%');
                 });
@@ -65,10 +68,10 @@ class InventoryMovementController extends Controller
 
         $movements = $query->paginate($perPage)->withQueryString();
 
-        $totalMovements = InventoryMovement::count();
+        $totalMovements = InventoryMovement::forLedger()->count();
         $entryMovements = InventoryMovement::where('type', 'entrada')->count();
-        $lossMovements = InventoryMovement::where('type', 'merma')->count();
-        $saleMovements = InventoryMovement::where('type', 'venta')->count();
+        $lossMovements = InventoryMovement::forLedger()->where('type', 'merma')->count();
+        $saleMovements = InventoryMovement::forDisplayType('venta')->count();
 
         return view('inventory_movements.index', compact(
             'ingredients',
@@ -90,7 +93,7 @@ class InventoryMovementController extends Controller
             'reason' => 'required|string|max:255',
 
             'register_expense' => 'nullable|boolean',
-            'expense_amount' => 'required_if:register_expense,1|nullable|numeric|min:0.01',
+            'expense_amount' => ['required_if:register_expense,1', 'nullable', Decimal::rule(min: 1)],
             'expense_description' => 'nullable|string|max:255',
         ]);
 
@@ -98,18 +101,12 @@ class InventoryMovementController extends Controller
             return back()->with('error', 'Solo puedes registrar gasto en caja cuando el ajuste sea una entrada de inventario.');
         }
 
-        $activeRegister = null;
-
-        if ($request->boolean('register_expense')) {
-            $activeRegister = CashRegister::where('status', 'abierta')->first();
-
-            if (!$activeRegister) {
-                return back()->with('error', 'No hay caja abierta. No se puede registrar el gasto en caja.');
-            }
-        }
-
         try {
             DB::beginTransaction();
+            $activeRegister = $request->boolean('register_expense') ? CashRegister::onlyOpen(lock: true) : null;
+            if ($request->boolean('register_expense') && ! $activeRegister) {
+                throw ValidationException::withMessages(['caja' => 'Se requiere una caja abierta para cargar el gasto.']);
+            }
 
             $ingredient = Ingredient::findOrFail($request->ingredient_id);
 
@@ -159,7 +156,12 @@ class InventoryMovementController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
 
-            return back()->with('error', 'Hubo un error al registrar el movimiento: ' . $e->getMessage());
+            if ($e instanceof ValidationException) {
+                throw $e;
+            }
+            report($e);
+
+            return back()->with('error', 'No se pudo registrar el movimiento.');
         }
     }
 
@@ -178,14 +180,18 @@ class InventoryMovementController extends Controller
             'items.*.ingredient_id' => 'required|exists:ingredients,id',
             'items.*.quantity' => 'required|numeric|min:0.01',
             'items.*.input_unit' => 'required|string',
-            'items.*.cost' => 'nullable|numeric|min:0',
+            'items.*.cost' => ['nullable', Decimal::rule()],
             'register_expense' => 'nullable|boolean',
             'expense_description' => 'nullable|string|max:255'
         ]);
 
-        DB::beginTransaction();
-        
         try {
+            DB::beginTransaction();
+            $activeRegister = $request->boolean('register_expense') ? CashRegister::onlyOpen(lock: true) : null;
+            if ($request->boolean('register_expense') && ! $activeRegister) {
+                throw ValidationException::withMessages(['caja' => 'Se requiere una caja abierta para cargar la compra.']);
+            }
+
             $totalCost = 0;
 
             foreach ($request->items as $item) {
@@ -234,24 +240,21 @@ class InventoryMovementController extends Controller
                     'reason' => 'Carga Masiva de Insumos', 
                 ]);
 
-                $totalCost += floatval($item['cost'] ?? 0);
+                $totalCost += Decimal::hundredths($item['cost'] ?? 0);
             }
 
-            //Gasto de caja
-            if ($request->register_expense && $totalCost > 0) {
-                $activeRegister = CashRegister::where('status', 'abierta')->first();
-                if ($activeRegister) {
-                    Expense::create([
-                        'user_id' => Auth::id(),
-                        'cash_register_id' => $activeRegister->id,
-                        'description' => $request->expense_description ?: 'Compra de insumos en Carga Masiva',
-                        'category' => 'Insumos',
-                        'amount' => $totalCost,
-                    ]);
-                    
-                    $activeRegister->actual_amount -= $totalCost;
-                    $activeRegister->save();
+            if ($activeRegister && $totalCost > 0) {
+                if ($totalCost > Decimal::MAX_AMOUNT) {
+                    throw ValidationException::withMessages(['caja' => 'El importe de la compra excede el rango permitido.']);
                 }
+                Expense::create([
+                    'user_id' => Auth::id(),
+                    'cash_register_id' => $activeRegister->id,
+                    'description' => $request->expense_description ?: 'Compra de insumos en carga masiva',
+                    'category' => 'Insumos',
+                    'amount' => Decimal::format($totalCost),
+                    'status' => 'activo',
+                ]);
             }
 
             DB::commit();
@@ -259,7 +262,12 @@ class InventoryMovementController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Hubo un error al guardar: ' . $e->getMessage());
+            if ($e instanceof ValidationException) {
+                throw $e;
+            }
+            report($e);
+
+            return back()->with('error', 'No se pudo registrar la compra de insumos.');
         }
     }
 }

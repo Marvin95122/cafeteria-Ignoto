@@ -131,7 +131,7 @@
 
                 {{-- SECCIÓN DE INVENTARIO / RECETA --}}
                 <div class="bg-amber-50/60 p-4 sm:p-5 rounded-2xl border border-amber-100 shadow-sm" 
-                    x-data="{ dynamicStock: {{ $product->use_dynamic_stock ? 'true' : 'false' }} }">
+                    x-data="{ dynamicStock: {{ old('use_dynamic_stock', $product->use_dynamic_stock) ? 'true' : 'false' }} }">
                     
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
                         <h3 class="font-bold text-amber-900 flex items-center gap-2">
@@ -161,16 +161,20 @@
                         <label class="block text-sm font-bold text-stone-600 mb-1">Stock Fijo (Cantidad actual)</label>
                         
                         <input type="number" 
-                            name="stock" 
+                            name="stock"
+                            min="0" step="1" :required="!dynamicStock" :disabled="dynamicStock"
                             value="{{ old('stock', $product->calculated_stock) }}" 
                             class="w-full border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-amber-200"
                             placeholder="Ej. 50">
                             
-                        <p class="text-xs text-stone-400 mt-1">Stock manual independiente de los ingredientes.</p>
+                        @if(! $product->use_dynamic_stock && $product->stock >= 0)
+                            <input type="hidden" name="stock_before" value="{{ old('stock_before', $product->stock) }}">
+                        @endif
+                        <p class="text-xs text-stone-400 mt-1">Las unidades del producto se registran por separado de los ingredientes de sus extras.</p>
                     </div>
 
                     {{-- Opción 2: Receta / Ingredientes --}}
-                    <div x-show="dynamicStock" class="transition-opacity duration-300" style="display: none;">
+                    <fieldset x-show="dynamicStock" :disabled="!dynamicStock" class="min-w-0 transition-opacity duration-300" style="display: none;">
                         <p class="text-sm text-stone-500 mb-3">
                             Modifica la receta. El stock se recalculará automáticamente.
                         </p>
@@ -209,7 +213,7 @@
                                 </thead>
                                 <tbody id="recipe-table-body" class="divide-y divide-stone-100">
                                     {{-- Cargar Ingredientes Existentes --}}
-                                    @foreach($product->ingredients as $index => $ing)
+                                    @foreach($product->ingredients->unique('id') as $index => $ing)
                                         <tr id="recipe-row-{{ $ing->id }}" class="group hover:bg-stone-50">
                                             <td class="p-3 text-stone-700 font-medium">
                                                 {{ $ing->name }}
@@ -217,7 +221,7 @@
                                             </td>
                                             <td class="p-3">
                                                 <div class="relative">
-                                                    <input type="number" step="0.01" name="ingredients[{{ $index }}][quantity]" 
+                                                    <input type="number" min="0.01" step="0.01" name="ingredients[{{ $index }}][quantity]"
                                                            value="{{ $ing->pivot->quantity }}"
                                                            class="w-full border-stone-200 rounded text-sm py-1 px-2 pr-8 focus:ring-amber-500 focus:border-amber-500"
                                                            required>
@@ -237,7 +241,7 @@
                                 No hay ingredientes en la receta.
                             </div>
                         </div>
-                    </div>
+                    </fieldset>
                 </div>
 
                 {{-- Estado del producto --}}
@@ -294,7 +298,7 @@
                     
                     <div id="extras-container" class="space-y-2 mb-3">
                         {{-- Extras Existentes --}}
-                        @foreach($product->extras as $index => $extra)
+                        @foreach($product->extras->unique('id') as $extra)
                             @php
                                 $currentIngredient = $extra->ingredients->first(); 
                                 $currentIngId = $currentIngredient ? $currentIngredient->id : null;
@@ -302,7 +306,7 @@
                             @endphp
 
                             <div id="extra-card-{{ $extra->id }}"
-                                class="bg-white p-3 rounded-xl border mb-3 relative transition {{ $extra->active ? 'border-stone-200' : 'border-red-100 opacity-70 bg-red-50/40' }}">
+                                class="bg-white p-3 rounded-xl border mb-3 relative transition {{ ($extra->active && $extra->pivot->active) ? 'border-stone-200' : 'border-red-100 opacity-70 bg-red-50/40' }}">
 
                                 <input type="hidden" name="extras[{{ $extra->id }}][id]" value="{{ $extra->id }}">
 
@@ -313,8 +317,8 @@
                                         </p>
 
                                         <span id="extra-status-{{ $extra->id }}"
-                                            class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-black {{ $extra->active ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700' }}">
-                                            {{ $extra->active ? 'Activo' : 'Inactivo' }}
+                                            class="inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-black {{ ($extra->active && $extra->pivot->active) ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700' }}">
+                                            {{ ($extra->active && $extra->pivot->active) ? 'Activo' : 'Inactivo' }}
                                         </span>
                                     </div>
 
@@ -323,14 +327,14 @@
                                             id="extra-active-{{ $extra->id }}"
                                             name="extras[{{ $extra->id }}][active]"
                                             value="1"
-                                            {{ $extra->active ? 'checked' : '' }}
+                                            {{ $extra->active && $extra->pivot->active ? 'checked' : '' }}
                                             class="sr-only">
 
                                         <button type="button"
                                                 id="extra-toggle-{{ $extra->id }}"
                                                 onclick="toggleExistingExtra({{ $extra->id }})"
-                                                class="text-[11px] px-3 py-1.5 rounded-lg font-black border transition {{ $extra->active ? 'bg-red-50 text-red-600 border-red-100 hover:bg-red-100' : 'bg-green-50 text-green-700 border-green-100 hover:bg-green-100' }}">
-                                            {{ $extra->active ? 'Quitar de venta' : 'Reactivar' }}
+                                                class="text-[11px] px-3 py-1.5 rounded-lg font-black border transition {{ ($extra->active && $extra->pivot->active) ? 'bg-red-50 text-red-600 border-red-100 hover:bg-red-100' : 'bg-green-50 text-green-700 border-green-100 hover:bg-green-100' }}">
+                                            {{ ($extra->active && $extra->pivot->active) ? 'Quitar de venta' : 'Reactivar' }}
                                         </button>
                                     </div>
                                 </div>
@@ -357,7 +361,7 @@
                                         <input type="number"
                                             step="0.01"
                                             name="extras[{{ $extra->id }}][price]"
-                                            value="{{ $extra->price }}"
+                                            value="{{ $extra->pivot->price }}"
                                             class="w-full border-stone-300 rounded-lg px-3 py-2 text-sm focus:ring-amber-500 focus:border-amber-500"
                                             required>
                                     </div>
@@ -373,6 +377,9 @@
                                         <select name="extras[{{ $extra->id }}][ingredient_id]"
                                                 class="w-full border-stone-200 rounded-lg text-xs py-2 text-stone-600">
                                             <option value="">- Sin ingrediente -</option>
+                                            @if($currentIngredient && ! $currentIngredient->active)
+                                                <option value="{{ $currentIngId }}" selected>{{ $currentIngredient->name }} (inactivo)</option>
+                                            @endif
 
                                             @foreach($ingredients as $ing)
                                                 <option value="{{ $ing->id }}" {{ $currentIngId == $ing->id ? 'selected' : '' }}>
@@ -397,7 +404,11 @@
                                 </div>
 
                                 <p class="text-[10px] text-stone-400 mt-2 leading-snug">
-                                    Quitar de venta no elimina el extra; solo evita que aparezca en nuevas ventas.
+                                    Al desactivar el extra se conserva su historial.
+                                    @if($extra->ingredients->count() > 1)
+                                        También se conservan estos ingredientes al editar este campo
+                                        {{ $extra->ingredients->skip(1)->pluck('name')->implode(', ') }}.
+                                    @endif
                                 </p>
                             </div>
                         @endforeach
@@ -493,7 +504,7 @@
                 </td>
                 <td class="p-3">
                     <div class="relative">
-                        <input type="number" step="0.01" name="ingredients[${newIndex}][quantity]" 
+                        <input type="number" min="0.01" step="0.01" name="ingredients[${newIndex}][quantity]"
                                class="w-full border-stone-200 rounded text-sm py-1 px-2 pr-8 focus:ring-amber-500 focus:border-amber-500"
                                placeholder="0.00" required>
                         <span class="absolute right-2 top-1.5 text-xs text-stone-400 font-bold">${unit}</span>

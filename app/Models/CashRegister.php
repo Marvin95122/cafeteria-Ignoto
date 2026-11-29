@@ -16,13 +16,29 @@ class CashRegister extends Model
         'notes',
         'status',
         'opened_at',
-        'closed_at'
+        'closed_at',
+        'closing_snapshot',
     ];
 
     protected $casts = [
         'opened_at' => 'datetime',
         'closed_at' => 'datetime',
+        'closing_snapshot' => 'array',
     ];
+
+    public static function onlyOpen(bool $lock = false): ?self
+    {
+        $registers = self::where('status', 'abierta')
+            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->orderBy('id')->limit(2)->get();
+
+        return $registers->count() === 1 ? $registers->first() : null;
+    }
+
+    public function orders()
+    {
+        return $this->hasMany(Order::class);
+    }
 
     // Usuario que abrió la caja
     public function user()
@@ -45,5 +61,10 @@ class CashRegister extends Model
     public function adjustments()
     {
         return $this->hasMany(CashRegisterAdjustment::class);
+    }
+
+    public function refundResolutions()
+    {
+        return $this->hasMany(OrderRefundResolution::class);
     }
 }

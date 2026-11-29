@@ -4,13 +4,14 @@
 <div x-data="{
     showCreateModal: false,
     showEditModal: false,
-    editForm: { id: '', name: '', phone: '', points: 0, active: true },
+    createPoints: 0,
+    editForm: { id: '', name: '', phone: '', points: 0, pointsBefore: 0, version: 0, active: true, opening: 0, movements: [] },
     openEdit(customer) {
-        this.editForm.id = customer.id;
-        this.editForm.name = customer.name;
-        this.editForm.phone = customer.phone;
-        this.editForm.points = customer.points;
-        this.editForm.active = Boolean(customer.active);
+        this.editForm = {
+            id: customer.id, name: customer.name, phone: customer.phone, points: customer.points,
+            pointsBefore: customer.points, version: customer.points_version, active: Boolean(customer.active),
+            opening: customer.points_opening_balance, movements: customer.point_movements || []
+        };
         this.showEditModal = true;
     }
 }" class="w-full max-w-[1500px] mx-auto space-y-4 sm:space-y-6">
@@ -45,7 +46,7 @@
 
     {{-- ERRORES --}}
     @if($errors->any())
-        <div class="p-4 bg-red-50 border-l-4 border-red-600 text-red-800 rounded-r-xl text-sm shadow-sm">
+        <div role="alert" class="p-4 bg-red-50 border-l-4 border-red-600 text-red-800 rounded-r-xl text-sm shadow-sm">
             <p class="font-bold mb-2">Corrige los siguientes errores:</p>
 
             <ul class="list-disc pl-4 space-y-1 font-medium">
@@ -167,7 +168,7 @@
                 <input type="number"
                        name="money_for_point"
                        value="{{ $moneyForOnePoint }}"
-                       step="0.5"
+                       step="0.01"
                        min="1"
                        class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500"
                        {{ Auth::user()->role !== 'admin' ? 'readonly' : '' }}>
@@ -185,8 +186,8 @@
                 <input type="number"
                        name="point_value"
                        value="{{ $pointValue }}"
-                       step="0.5"
-                       min="0.5"
+                       step="0.01"
+                       min="0.01"
                        class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500"
                        {{ Auth::user()->role !== 'admin' ? 'readonly' : '' }}>
 
@@ -350,7 +351,7 @@
                             <td class="py-4 px-6 text-center">
                                 <div class="flex justify-center gap-2">
                                     <button type="button"
-                                            @click='openEdit(@json($customer))'
+                                            @click="openEdit(@js($customer))"
                                             class="px-3 py-1.5 text-xs bg-stone-100 hover:bg-amber-100 hover:text-amber-900 text-stone-600 rounded-lg font-bold transition">
                                         Editar
                                     </button>
@@ -460,7 +461,7 @@
 
                     <div class="mt-4 grid grid-cols-3 gap-2">
                         <button type="button"
-                                @click='openEdit(@json($customer))'
+                                @click="openEdit(@js($customer))"
                                 class="px-3 py-2 text-xs bg-stone-100 hover:bg-amber-100 hover:text-amber-900 text-stone-600 rounded-xl font-bold transition">
                             Editar
                         </button>
@@ -528,14 +529,16 @@
     </div>
 
     {{-- MODAL: NUEVO CLIENTE --}}
-    <div x-show="showCreateModal"
-         class="fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50"
+    <template x-teleport="body">
+    <div id="vip-create-modal" x-show="showCreateModal" role="dialog" aria-modal="true" aria-labelledby="vip-create-title"
+         @keydown.escape.stop="showCreateModal = false"
+         class="fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-[60]"
          x-cloak>
         <div @click.away="showCreateModal = false"
              class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-xl border border-stone-100 transform transition-all">
             <div class="flex justify-between items-start gap-3 mb-4 border-b border-stone-100 pb-3">
                 <div>
-                    <h3 class="font-bold text-lg text-amber-900 font-serif leading-tight">
+                    <h3 id="vip-create-title" class="font-bold text-lg text-amber-900 font-serif leading-tight">
                         ✨ Registrar Nuevo VIP
                     </h3>
                     <p class="text-xs text-stone-400 mt-1">
@@ -543,9 +546,9 @@
                     </p>
                 </div>
 
-                <button type="button"
+                <button type="button" aria-label="Cerrar"
                         @click="showCreateModal = false"
-                        class="text-stone-400 hover:text-stone-600 text-lg font-bold shrink-0">
+                        class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg font-bold text-stone-400 hover:bg-stone-100 hover:text-stone-600">
                     ×
                 </button>
             </div>
@@ -578,20 +581,30 @@
                 </div>
 
                 <div>
-                    <label class="block text-xs font-bold text-stone-700 mb-1">
+                    <label for="vip-initial-points" class="block text-xs font-bold text-stone-700 mb-1">
                         Saldo Inicial de Puntos
                     </label>
 
-                    <input type="number"
+                    <input id="vip-initial-points" type="number"
                            name="points"
                            value="0"
+                           x-model.number="createPoints"
                            min="0"
+                           max="{{ \App\Models\Customer::MAX_POINTS }}"
                            required
                            class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500">
 
                     <span class="text-[10px] text-stone-400 mt-1 block leading-snug">
                         Por defecto inicia en 0. Puedes otorgar puntos de bienvenida.
                     </span>
+                </div>
+
+                <div x-show="Number(createPoints) > 0">
+                    <label for="vip-opening-reason" class="mb-1 block text-xs font-bold text-stone-700">Motivo</label>
+                    <textarea id="vip-opening-reason" name="points_reason" rows="2" minlength="5" maxlength="255"
+                              :required="Number(createPoints) > 0" :disabled="!(Number(createPoints) > 0)"
+                              class="w-full rounded-lg border-stone-300 text-base focus:border-amber-500 focus:ring-amber-500 sm:text-sm"
+                              placeholder="Describe el motivo del movimiento"></textarea>
                 </div>
 
                 <div class="flex flex-col sm:flex-row sm:justify-end gap-2 pt-3 border-t border-stone-50">
@@ -609,16 +622,19 @@
             </form>
         </div>
     </div>
+    </template>
 
     {{-- MODAL: EDITAR CLIENTE --}}
-    <div x-show="showEditModal"
-         class="fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50"
+    <template x-teleport="body">
+    <div id="vip-edit-modal" x-show="showEditModal" role="dialog" aria-modal="true" aria-labelledby="vip-edit-title"
+         @keydown.escape.stop="showEditModal = false"
+         class="fixed inset-0 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-[60]"
          x-cloak>
         <div @click.away="showEditModal = false"
              class="bg-white rounded-2xl max-w-md w-full max-h-[90vh] overflow-y-auto p-4 sm:p-6 shadow-xl border border-stone-100 transform transition-all">
             <div class="flex justify-between items-start gap-3 mb-4 border-b border-stone-100 pb-3">
                 <div>
-                    <h3 class="font-bold text-lg text-amber-900 font-serif leading-tight">
+                    <h3 id="vip-edit-title" class="font-bold text-lg text-amber-900 font-serif leading-tight">
                         ✏️ Modificar Cuenta VIP
                     </h3>
                     <p class="text-xs text-stone-400 mt-1">
@@ -626,9 +642,9 @@
                     </p>
                 </div>
 
-                <button type="button"
+                <button type="button" aria-label="Cerrar"
                         @click="showEditModal = false"
-                        class="text-stone-400 hover:text-stone-600 text-lg font-bold shrink-0">
+                        class="grid h-9 w-9 shrink-0 place-items-center rounded-full text-lg font-bold text-stone-400 hover:bg-stone-100 hover:text-stone-600">
                     ×
                 </button>
             </div>
@@ -646,7 +662,7 @@
                            name="name"
                            x-model="editForm.name"
                            required
-                           class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500">
+                           class="w-full rounded-lg border-stone-300 text-base sm:text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500">
                 </div>
 
                 <div>
@@ -658,24 +674,35 @@
                            name="phone"
                            x-model="editForm.phone"
                            required
-                           class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500">
+                           class="w-full rounded-lg border-stone-300 text-base sm:text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500">
                 </div>
 
                 <div>
-                    <label class="block text-xs font-bold text-stone-700 mb-1">
+                    <label for="vip-adjustment-points" class="block text-xs font-bold text-stone-700 mb-1">
                         Ajustar Saldo de Puntos
                     </label>
 
-                    <input type="number"
+                    <input type="hidden" name="points_before" :value="editForm.pointsBefore">
+                    <input type="hidden" name="points_version" :value="editForm.version">
+                    <input id="vip-adjustment-points" type="number"
                            name="points"
-                           x-model="editForm.points"
+                           x-model.number="editForm.points"
                            min="0"
+                           max="{{ \App\Models\Customer::MAX_POINTS }}"
                            required
-                           class="w-full rounded-lg border-stone-300 text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500 font-bold text-amber-800">
+                           class="w-full rounded-lg border-stone-300 text-base sm:text-sm py-2.5 focus:ring-amber-500 focus:border-amber-500 font-bold text-amber-800">
 
                     <span class="text-[10px] text-amber-700 mt-1 block leading-snug">
                         ⚠️ Modificar el saldo directamente afectará el poder de compra del cliente.
                     </span>
+                </div>
+
+                <div x-show="Number(editForm.points) !== editForm.pointsBefore">
+                    <label for="vip-adjustment-reason" class="mb-1 block text-xs font-bold text-stone-700">Motivo</label>
+                    <textarea id="vip-adjustment-reason" name="points_reason" rows="2" minlength="5" maxlength="255"
+                              :required="Number(editForm.points) !== editForm.pointsBefore" :disabled="!(Number(editForm.points) !== editForm.pointsBefore)"
+                              class="w-full rounded-lg border-stone-300 text-base focus:border-amber-500 focus:ring-amber-500 sm:text-sm"
+                              placeholder="Describe el motivo del movimiento"></textarea>
                 </div>
 
                 <label class="flex items-start gap-2 bg-stone-50 border border-stone-100 rounded-lg px-3 py-2 cursor-pointer">
@@ -689,6 +716,25 @@
                         Cliente VIP activo
                     </span>
                 </label>
+
+                <details class="rounded-lg border border-stone-200 p-3 text-xs text-stone-700">
+                    <summary class="cursor-pointer font-bold text-amber-900">Movimientos recientes</summary>
+                    <a class="mt-2 inline-flex min-h-9 items-center font-bold text-amber-800 underline" :href="'{{ url('vip-management/customer') }}/' + editForm.id + '/movimientos'">Ver historial de puntos</a>
+                    <p class="mt-2">Apertura de la bitácora <strong x-text="editForm.opening"></strong> puntos.</p>
+                    <p x-show="!editForm.movements.length" class="mt-2">Aún no hay movimientos registrados.</p>
+                    <ul class="mt-2 space-y-2">
+                        <template x-for="movement in editForm.movements" :key="movement.id">
+                            <li class="break-words border-t border-stone-100 pt-2">
+                                <p class="font-semibold" x-text="(movement.points > 0 ? '+' : '') + movement.points + ' · ' + movement.type.replaceAll('_', ' ')"></p>
+                                <p x-show="movement.balance_before !== null" x-text="movement.balance_before + ' → ' + movement.balance_after + ' puntos'"></p>
+                                <p x-show="movement.legacy">Anterior a la apertura de la bitácora.</p>
+                                <p x-show="!movement.legacy && (movement.balance_before === null || movement.balance_after === null)">Movimiento incompleto. Requiere revisión.</p>
+                                <p x-text="movement.reason"></p>
+                                <p x-text="(movement.user?.name || 'Usuario registrado') + ' · ' + new Date(movement.created_at).toLocaleString('es-MX')"></p>
+                            </li>
+                        </template>
+                    </ul>
+                </details>
 
                 <div class="flex flex-col sm:flex-row sm:justify-end gap-2 pt-3 border-t border-stone-50">
                     <button type="button"
@@ -705,6 +751,7 @@
             </form>
         </div>
     </div>
+    </template>
 
 </div>
 @endsection

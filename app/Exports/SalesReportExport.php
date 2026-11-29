@@ -2,6 +2,7 @@
 
 namespace App\Exports;
 
+use App\Support\ExecutiveReport;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 
 class SalesReportExport implements WithMultipleSheets
@@ -16,58 +17,73 @@ class SalesReportExport implements WithMultipleSheets
     public function sheets(): array
     {
         return [
-            new SalesReportArraySheet(
-                'Resumen',
-                ['Concepto', 'Valor', 'Detalle'],
-                $this->summaryRows()
-            ),
+            ReportWorkbookSheets::summary($this->summaryRows(), $this->data, [
+                'Ventas operadas',
+                'Ingresos reales',
+                'Ventas en efectivo',
+                'Ventas con tarjeta',
+                'Ventas con puntos',
+                'Gastos activos',
+                ExecutiveReport::SALES_PROFIT_LABEL,
+                'Ticket promedio',
+                'Efectivo recibido',
+                'Cambio entregado',
+            ]),
+            ReportWorkbookSheets::comparison($this->data),
 
             new SalesReportArraySheet(
                 'Ventas por periodo',
                 ['Periodo', 'Ventas', 'Tickets'],
-                $this->salesByPeriodRows()
+                $this->salesByPeriodRows(),
+                ['B' => SalesReportArraySheet::MONEY, 'C' => SalesReportArraySheet::COUNT],
+                ['title' => 'Ventas por periodo · MXN', 'columns' => ['B'], 'anchor' => 'E', 'end' => 'O']
             ),
 
             new SalesReportArraySheet(
                 'Métodos de pago',
                 ['Método', 'Monto', 'Tickets', 'Participación'],
-                $this->paymentRows()
+                $this->paymentRows(),
+                ['B' => SalesReportArraySheet::MONEY, 'D' => SalesReportArraySheet::PERCENT]
             ),
 
             new SalesReportArraySheet(
                 'Productos vendidos',
                 ['Producto', 'Unidades vendidas', 'Ingreso generado', 'Participación'],
-                $this->productRows()
+                $this->productRows(),
+                ['C' => SalesReportArraySheet::MONEY, 'D' => SalesReportArraySheet::PERCENT]
             ),
 
             new SalesReportArraySheet(
                 'Tickets',
                 ['Ticket', 'Fecha', 'Cajero', 'Cliente', 'Método', 'Estado', 'Total', 'Efectivo recibido', 'Cambio', 'Productos'],
-                $this->ticketRows()
+                $this->ticketRows(),
+                array_fill_keys(['G', 'H', 'I'], SalesReportArraySheet::MONEY)
             ),
 
             new SalesReportArraySheet(
                 'Cancelaciones',
                 ['Ticket', 'Fecha', 'Cajero', 'Canceló', 'Total', 'Acción', 'Motivo'],
-                $this->cancellationRows()
+                $this->cancellationRows(),
+                ['E' => SalesReportArraySheet::MONEY]
             ),
 
             new SalesReportArraySheet(
                 'Gastos',
                 ['Fecha', 'Registró', 'Categoría', 'Descripción', 'Estado', 'Monto', 'Canceló', 'Motivo cancelación'],
-                $this->expenseRows()
+                $this->expenseRows(),
+                ['F' => SalesReportArraySheet::MONEY]
             ),
         ];
     }
 
-    private function money(float|int|null $value): string
+    private function money(float|int|null $value): float
     {
-        return '$' . number_format((float) $value, 2);
+        return round((float) $value, 2);
     }
 
-    private function percent(float|int|null $value): string
+    private function percent(float|int|null $value): float
     {
-        return number_format((float) $value, 1) . '%';
+        return (float) $value / 100;
     }
 
     private function summaryRows(): array
@@ -85,10 +101,10 @@ class SalesReportExport implements WithMultipleSheets
             ['Ventas con puntos', $this->money($this->data['salesPoints']), $this->data['pointsOrdersCount'] . ' ticket(s)'],
 
             ['Gastos activos', $this->money($this->data['expensesTotal']), $this->data['expensesCount'] . ' gasto(s) activo(s)'],
-            ['Utilidad operativa', $this->money($this->data['operatingProfit']), 'Ingresos reales - gastos activos'],
+            [ExecutiveReport::SALES_PROFIT_LABEL, $this->money($this->data['operatingProfit']), ExecutiveReport::SALES_PROFIT_SCOPE],
 
             ['Tickets completados', $this->data['completedOrdersCount'], 'Ventas activas del periodo'],
-            ['Tickets cancelados', $this->data['cancelledOrdersCount'], $this->money($this->data['cancelledOrdersAmount']) . ' cancelados'],
+            ['Tickets cancelados', $this->data['cancelledOrdersCount'], '$'.number_format($this->data['cancelledOrdersAmount'], 2).' cancelados'],
             ['Ticket promedio', $this->money($this->data['averageTicket']), 'Promedio sobre tickets completados'],
 
             ['Efectivo recibido', $this->money($this->data['cashReceived']), 'Suma del efectivo recibido'],
@@ -143,7 +159,7 @@ class SalesReportExport implements WithMultipleSheets
         return collect($this->data['orders'])
             ->map(function ($order) {
                 $products = $order->items
-                    ->map(fn ($item) => $item->quantity . 'x ' . ($item->product->name ?? 'Producto no disponible'))
+                    ->map(fn ($item) => $item->quantity . 'x ' . ($item->product_name ?? $item->product->name ?? 'Producto histórico'))
                     ->implode('; ');
 
                 return [

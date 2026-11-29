@@ -4,6 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use App\Models\Setting;
+use App\Services\VipPointLedger;
+use App\Support\Decimal;
+use App\Support\InventoryTransaction;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -26,7 +29,9 @@ class VipManagementController extends Controller
             ['value' => '1']
         )->value;
 
-        $query = Customer::withCount('orders')->latest();
+        $query = Customer::withCount('orders')->with([
+            'pointMovements' => fn ($ledger) => $ledger->with('user:id,name')->latest('id')->limit(5),
+        ])->latest();
 
         if ($request->filled('status')) {
             if ($request->status === 'active') {
@@ -78,32 +83,40 @@ class VipManagementController extends Controller
             return redirect()->route('vip.index')->with('error', 'Solo el Administrador principal puede cambiar el valor de los puntos.');
         }
 
-        $request->validate([
-            'money_for_point' => 'required|numeric|min:1',
-            'point_value' => 'required|numeric|min:0.01',
+        $data = $request->validate([
+            'money_for_point' => ['required', Decimal::rule(min: 100)],
+            'point_value' => ['required', Decimal::rule(min: 1)],
         ]);
 
-        Setting::updateOrCreate(['key' => 'vip_money_for_point'], ['value' => $request->money_for_point]);
-        Setting::updateOrCreate(['key' => 'vip_point_value'], ['value' => $request->point_value]);
+        InventoryTransaction::run(function () use ($data) {
+            Setting::updateOrCreate(['key' => 'vip_money_for_point'], ['value' => $data['money_for_point']]);
+            Setting::updateOrCreate(['key' => 'vip_point_value'], ['value' => $data['point_value']]);
+        });
 
         return redirect()->route('vip.index')->with('success', 'Configuración de Puntos actualizada correctamente.');
+    }
+
+    public function history(Request $request, Customer $customer)
+    {
+        abort_unless($request->user()->active, 403);
+        $movements = $customer->pointMovements()->with('user:id,name')->orderBy('id')->paginate(15);
+
+        return view('vip.history', compact('customer', 'movements'));
     }
 
     // Crear cliente desde el panel
     public function storeCustomer(Request $request)
     {
-        $request->validate([
+        abort_unless($request->user()->active, 403);
+        $data = $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|unique:customers,phone',
-            'points' => 'required|integer|min:0'
+            'phone' => 'required|string|max:255|unique:customers,phone',
+            'points' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
+            'points_reason' => 'nullable|string|max:255',
         ]);
 
-        Customer::create([
-            'name' => $request->name,
-            'phone' => $request->phone,
-            'points' => $request->points,
-            'active' => true,
-        ]);
+        VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id,
+            (int) $data['points'], $data['points_reason'] ?? null);
 
         return redirect()
             ->route('vip.index')
@@ -113,18 +126,23 @@ class VipManagementController extends Controller
     // Actualizar puntos o datos manualmente
     public function updateCustomer(Request $request, Customer $customer)
     {
-        $request->validate([
+        abort_unless($request->user()->active, 403);
+        $data = $request->validate([
             'name' => 'required|string|max:255',
-            'phone' => 'required|string|unique:customers,phone,' . $customer->id,
-            'points' => 'required|integer|min:0'
+            'phone' => 'required|string|max:255|unique:customers,phone,'.$customer->id,
+            'points' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
+            'points_before' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
+            'points_version' => 'nullable|integer|min:0',
+            'points_reason' => 'nullable|string|max:255',
         ]);
 
-        $customer->update([
-            'name' => $request->name,
-            'phone' => $request->phone,
-            'points' => $request->points,
-            'active' => $request->has('active'),
-        ]);
+        InventoryTransaction::run(function () use ($request, $customer, $data) {
+            $customer = Customer::lockForUpdate()->findOrFail($customer->id);
+            VipPointLedger::adjust($customer, $request->user()->id, (int) $data['points_before'],
+                (int) $data['points'], isset($data['points_version']) ? (int) $data['points_version'] : null, $data['points_reason'] ?? null);
+
+            $customer->update(['name' => $data['name'], 'phone' => $data['phone'], 'active' => $request->has('active')]);
+        });
 
         return redirect()
             ->route('vip.index')
@@ -143,15 +161,23 @@ class VipManagementController extends Controller
             ->with('success', 'Cliente VIP dado de baja correctamente. Su historial de compras se conservará.');
     }
 
-    public function forceDeleteCustomer(Customer $customer)
+    public function forceDeleteCustomer(Request $request, Customer $customer)
     {
-        if ($customer->orders()->exists()) {
-            return redirect()
-                ->route('vip.index')
-                ->with('error', 'No puedes eliminar definitivamente este cliente VIP porque tiene ventas o tickets asociados. Puedes mantenerlo dado de baja.');
-        }
+        abort_unless($request->user()->active, 403);
+        $deleted = InventoryTransaction::run(function () use ($customer) {
+            $customer = Customer::lockForUpdate()->findOrFail($customer->id);
 
-        $customer->delete();
+            if ($customer->orders()->exists() || $customer->pointMovements()->exists() || $customer->points !== 0) {
+                return false;
+            }
+
+            return $customer->delete();
+        });
+
+        if (! $deleted) {
+            return redirect()->route('vip.index')
+                ->with('error', 'El cliente conserva saldo o historial. Puedes mantenerlo dado de baja.');
+        }
 
         return redirect()
             ->route('vip.index')

@@ -16,7 +16,7 @@
             </h1>
 
             <p class="text-sm sm:text-base text-stone-500 mt-1 leading-snug">
-                Consulta entradas, compras, ventas POS, devoluciones y mermas registradas en almacén.
+                Consulta entradas, mermas, ventas POS, devoluciones y reactivaciones registradas en almacén.
             </p>
         </div>
 
@@ -109,6 +109,12 @@
         <div class="px-3 sm:px-4 pt-3 sm:pt-4">
             @php
                 $currentType = request('type', 'all');
+                $tabDescription = match ($currentType) {
+                    'merma' => 'Al cancelar como merma, se conserva el consumo ya registrado por la venta.',
+                    'devolucion' => 'Se suman los insumos recuperados al cancelar un ticket.',
+                    'reactivacion' => 'Se descuentan los insumos que volvieron al inventario en la cancelación.',
+                    default => null,
+                };
             @endphp
 
             <div class="flex gap-2 bg-stone-100 p-1 rounded-xl w-full overflow-x-auto scrollbar-hide">
@@ -135,7 +141,16 @@
                    {{ $currentType === 'venta' ? 'bg-white text-blue-700 shadow-sm' : 'text-stone-500 hover:text-stone-700' }}">
                     Ventas POS
                 </a>
+                @foreach(['devolucion' => 'Devoluciones', 'reactivacion' => 'Reactivaciones'] as $type => $label)
+                    <a href="{{ route('inventory_movements.index', array_merge(request()->except('page'), ['type' => $type])) }}"
+                       class="shrink-0 rounded-lg px-3 py-2 text-xs font-bold sm:text-sm {{ $currentType === $type ? 'bg-white text-amber-800 shadow-sm' : 'text-stone-500' }}">
+                        {{ $label }}
+                    </a>
+                @endforeach
             </div>
+            @if($tabDescription)
+                <p class="mt-2 text-xs text-stone-600">{{ $tabDescription }}</p>
+            @endif
         </div>
 
         {{-- BUSCADOR Y FILTROS SECUNDARIOS --}}
@@ -211,22 +226,27 @@
                 <tbody class="divide-y divide-stone-100">
                     @forelse($movements as $movement)
                         @php
-                            $ingredientName = $movement->ingredient->name ?? 'Insumo no disponible';
+                            $lossTicket = $movement->quantity === null ? $movement->orderStateChange->order_id : null;
+                            $ingredientName = $lossTicket ? "Ticket #{$lossTicket}" : ($movement->ingredient->name ?? 'Insumo no disponible');
                             $ingredientUnit = $movement->ingredient->unit ?? '';
                             $userName = $movement->user->name ?? 'Usuario no disponible';
-                            $movementSign = $movement->type === 'entrada' ? '+' : '-';
-                            $typeClass = $movement->type === 'entrada'
-                                ? 'bg-green-100 text-green-700 border-green-200'
-                                : ($movement->type === 'venta'
-                                    ? 'bg-blue-100 text-blue-700 border-blue-200'
-                                    : 'bg-red-100 text-red-700 border-red-200');
-                            $typeLabel = $movement->type === 'entrada'
-                                ? 'Entrada'
-                                : ($movement->type === 'venta' ? 'Venta POS' : 'Merma');
-                            $quantityClass = $movement->type === 'entrada' ? 'text-green-600' : 'text-red-500';
+                            $displayType = $movement->display_type;
+                            $positive = in_array($displayType, ['entrada', 'devolucion'], true);
+                            $movementSign = $positive ? '+' : '-';
+                            $typeClass = match ($displayType) {
+                                'entrada', 'devolucion' => 'bg-green-100 text-green-700 border-green-200',
+                                'venta' => 'bg-blue-100 text-blue-700 border-blue-200',
+                                'reactivacion' => 'bg-amber-100 text-amber-800 border-amber-200',
+                                default => 'bg-red-100 text-red-700 border-red-200',
+                            };
+                            $typeLabel = match($displayType) {
+                                'entrada' => 'Entrada', 'devolucion' => 'Devolución', 'venta' => 'Venta POS',
+                                'reactivacion' => 'Reactivación', 'merma' => 'Merma', default => ucfirst($displayType),
+                            };
+                            $quantityClass = $positive ? 'text-green-600' : 'text-red-500';
                         @endphp
 
-                        <tr class="hover:bg-amber-50/40 transition">
+                        <tr @if($lossTicket) data-loss-ticket="{{ $lossTicket }}" @else data-movement="{{ $movement->id }}" @endif class="hover:bg-amber-50/40 transition">
                             <td class="px-5 py-4 whitespace-nowrap">
                                 <div class="text-sm font-bold text-stone-800">
                                     {{ $movement->created_at->format('d M Y') }}
@@ -262,12 +282,14 @@
                             </td>
 
                             <td class="px-5 py-4 text-right">
-                                <span class="text-sm font-black {{ $quantityClass }}">
-                                    {{ $movementSign }}{{ floatval($movement->quantity) }}
-                                    <span class="text-xs font-normal text-stone-500">
-                                        {{ $ingredientUnit }}
+                                @if($lossTicket)
+                                    <span class="text-sm text-stone-600">Ya consumido en la venta</span>
+                                @else
+                                    <span class="text-sm font-black {{ $quantityClass }}">
+                                        {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                        <span class="text-xs font-normal text-stone-500">{{ $ingredientUnit }}</span>
                                     </span>
-                                </span>
+                                @endif
                             </td>
 
                             <td class="px-5 py-4">
@@ -275,6 +297,9 @@
                                     <p class="text-sm text-stone-700 truncate" title="{{ $movement->reason }}">
                                         {{ $movement->reason }}
                                     </p>
+                                    @if($movement->orderStateChange && ! $lossTicket)
+                                        <p class="mt-1 break-words text-xs text-stone-600">{{ $movement->orderStateChange->reason }}</p>
+                                    @endif
                                 </div>
                             </td>
 
@@ -284,8 +309,8 @@
                                         {{ substr($userName, 0, 1) }}
                                     </div>
 
-                                    <span class="text-sm text-stone-600 truncate max-w-[120px]">
-                                        {{ explode(' ', $userName)[0] }}
+                                    <span class="text-sm text-stone-600 truncate max-w-[120px]" title="{{ $userName }}">
+                                        {{ $userName }}
                                     </span>
                                 </div>
                             </td>
@@ -318,22 +343,27 @@
         <div class="md:hidden p-3 space-y-3 bg-stone-50/50 border-t border-stone-100">
             @forelse($movements as $movement)
                 @php
-                    $ingredientName = $movement->ingredient->name ?? 'Insumo no disponible';
+                    $lossTicket = $movement->quantity === null ? $movement->orderStateChange->order_id : null;
+                    $ingredientName = $lossTicket ? "Ticket #{$lossTicket}" : ($movement->ingredient->name ?? 'Insumo no disponible');
                     $ingredientUnit = $movement->ingredient->unit ?? '';
                     $userName = $movement->user->name ?? 'Usuario no disponible';
-                    $movementSign = $movement->type === 'entrada' ? '+' : '-';
-                    $typeClass = $movement->type === 'entrada'
-                        ? 'bg-green-100 text-green-700 border-green-200'
-                        : ($movement->type === 'venta'
-                            ? 'bg-blue-100 text-blue-700 border-blue-200'
-                            : 'bg-red-100 text-red-700 border-red-200');
-                    $typeLabel = $movement->type === 'entrada'
-                        ? 'Entrada'
-                        : ($movement->type === 'venta' ? 'Venta POS' : 'Merma');
-                    $quantityClass = $movement->type === 'entrada' ? 'text-green-600' : 'text-red-500';
+                    $displayType = $movement->display_type;
+                    $positive = in_array($displayType, ['entrada', 'devolucion'], true);
+                    $movementSign = $positive ? '+' : '-';
+                    $typeClass = match ($displayType) {
+                        'entrada', 'devolucion' => 'bg-green-100 text-green-700 border-green-200',
+                        'venta' => 'bg-blue-100 text-blue-700 border-blue-200',
+                        'reactivacion' => 'bg-amber-100 text-amber-800 border-amber-200',
+                        default => 'bg-red-100 text-red-700 border-red-200',
+                    };
+                    $typeLabel = match($displayType) {
+                        'entrada' => 'Entrada', 'devolucion' => 'Devolución', 'venta' => 'Venta POS',
+                        'reactivacion' => 'Reactivación', 'merma' => 'Merma', default => ucfirst($displayType),
+                    };
+                    $quantityClass = $positive ? 'text-green-600' : 'text-red-500';
                 @endphp
 
-                <div class="bg-white rounded-2xl border border-stone-100 shadow-sm p-4 overflow-hidden">
+                <div @if($lossTicket) data-loss-ticket="{{ $lossTicket }}" @else data-movement="{{ $movement->id }}" @endif class="bg-white rounded-2xl border border-stone-100 shadow-sm p-4 overflow-hidden">
                     <div class="flex items-start justify-between gap-3">
                         <div class="flex items-start gap-3 min-w-0">
                             <div class="w-11 h-11 rounded-xl bg-stone-100 flex items-center justify-center text-lg shadow-inner shrink-0">
@@ -345,9 +375,9 @@
                                     {{ $ingredientName }}
                                 </h3>
 
-                                <p class="text-[11px] text-stone-400 uppercase mt-0.5">
-                                    {{ $ingredientUnit ?: 'Sin unidad' }}
-                                </p>
+                                @unless($lossTicket)
+                                    <p class="text-[11px] text-stone-400 uppercase mt-0.5">{{ $ingredientUnit ?: 'Sin unidad' }}</p>
+                                @endunless
                             </div>
                         </div>
 
@@ -373,15 +403,17 @@
 
                         <div class="rounded-xl bg-stone-50 border border-stone-100 p-3 text-right">
                             <p class="text-[10px] uppercase tracking-wide text-stone-400 font-black">
-                                Cantidad
+                                {{ $lossTicket ? 'Inventario' : 'Cantidad' }}
                             </p>
 
-                            <p class="text-base font-black mt-1 {{ $quantityClass }}">
-                                {{ $movementSign }}{{ floatval($movement->quantity) }}
-                                <span class="text-[11px] font-normal text-stone-500">
-                                    {{ $ingredientUnit }}
-                                </span>
-                            </p>
+                            @if($lossTicket)
+                                <p class="mt-1 text-xs font-bold text-stone-600">Ya consumido en la venta</p>
+                            @else
+                                <p class="text-base font-black mt-1 {{ $quantityClass }}">
+                                    {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                    <span class="text-[11px] font-normal text-stone-500">{{ $ingredientUnit }}</span>
+                                </p>
+                            @endif
                         </div>
                     </div>
 
@@ -393,6 +425,9 @@
                         <p class="text-xs text-stone-700 leading-snug break-words">
                             {{ $movement->reason }}
                         </p>
+                        @if($movement->orderStateChange && ! $lossTicket)
+                            <p class="mt-1 break-words text-xs text-stone-600">{{ $movement->orderStateChange->reason }}</p>
+                        @endif
                     </div>
 
                     <div class="mt-3 flex items-center gap-2 text-xs text-stone-500">

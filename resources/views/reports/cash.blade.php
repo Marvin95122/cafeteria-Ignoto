@@ -1,220 +1,39 @@
 @extends('layouts.admin')
 
+@section('title', 'Reporte de caja · Ignoto Café')
 @section('content')
 
 <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 
-<div class="max-w-7xl mx-auto space-y-6">
+<div class="report-executive">
+    @include('reports.partials.heading', ['heading' => 'Reporte de caja', 'routeSection' => 'cash'])
+    @include('reports.partials.filters', ['routeSection' => 'cash'])
+    @include('reports.partials.metrics')
+    <p class="report-observation">{{ $executiveSummary }}</p>
+    @include('reports.partials.comparison')
 
-    {{-- ENCABEZADO --}}
-    <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div>
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold mb-3">
-                💰 Reporte de caja
+    <details class="report-panel">
+        <summary>Otros indicadores de caja</summary>
+        <dl class="report-context mt-3">
+            <div><dt>Cortes registrados</dt><dd>{{ $totalCuts }} · {{ $closedCuts }} cerrados · {{ $openCuts }} abiertos</dd></div>
+            <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja</dd></div>
+            <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }}</dd></div>
+            <div><dt>Ventas en efectivo</dt><dd>${{ number_format($salesCashTotal, 2) }}</dd></div>
+            <div><dt>Tickets</dt><dd>{{ $completedOrdersCount }} completados · {{ $cancelledOrdersCount }} cancelados</dd></div>
+            <div><dt>Correcciones</dt><dd>{{ $adjustmentsCount }}</dd></div>
+        </dl>
+    </details>
+
+    <section class="space-y-3 rounded-2xl border border-stone-200 bg-white p-4">
+        <h2 class="font-serif text-xl font-bold text-amber-900">Devoluciones de dinero registradas</h2>
+        <p class="text-sm text-stone-700">Por fecha de registro · Efectivo ${{ $cashRefundTotal }} · Tarjeta ${{ $cardRefundTotal }}</p>
+        <p class="text-xs text-stone-600">Este detalle se filtra por fecha de confirmación; los cortes se filtran por fecha de apertura. Una devolución puede aparecer aunque su turno de pago se haya abierto fuera del periodo. Las salidas en efectivo ya pertenecen a los gastos del turno que las pagó y no se suman dos veces. Las devoluciones con tarjeta se realizan en la terminal externa.</p>
+        @if($refundEntries->isNotEmpty())
+            <div class="max-h-80 overflow-auto" role="region" aria-label="Detalle de reembolsos" tabindex="0">
+                @include('reports.refund-rows')
             </div>
-
-            <h1 class="font-serif text-3xl md:text-4xl font-bold text-amber-900">
-                Reporte de caja
-            </h1>
-
-            <p class="text-stone-500 mt-1">
-                Periodo analizado:
-                <span class="font-bold text-stone-700">{{ $periodLabel }}</span>
-            </p>
-        </div>
-
-        <div class="flex flex-col sm:flex-row gap-3">
-            <a href="{{ route('reports.index') }}"
-               class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-white border border-stone-300 text-stone-700 font-bold hover:bg-stone-50 transition">
-                ← Reportes
-            </a>
-
-            <a href="{{ route('reports.cash.excel', request()->query()) }}"
-                class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-green-700 text-white font-bold hover:bg-green-800 transition">
-                📊 Exportar Excel
-            </a>
-
-            <a href="{{ route('reports.cash.pdf', request()->query()) }}"
-                class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-red-700 text-white font-bold hover:bg-red-800 transition">
-                📄 Exportar PDF
-            </a>
-        </div>
-    </div>
-
-    {{-- FILTROS --}}
-    <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
-        <div class="bg-stone-900 px-6 py-4">
-            <h2 class="font-bold text-white flex items-center gap-2">
-                🔎 Filtros del reporte
-            </h2>
-
-            <p class="text-xs text-stone-300 mt-1">
-                Consulta cortes por periodo, estado, agrupación y usuario relacionado.
-            </p>
-        </div>
-
-        <form method="GET" action="{{ route('reports.cash') }}" class="p-5 bg-stone-50">
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4">
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Periodo rápido
-                    </label>
-
-                    <select name="period" class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="hoy" {{ $period === 'hoy' ? 'selected' : '' }}>Hoy</option>
-                        <option value="semana" {{ $period === 'semana' ? 'selected' : '' }}>Semana</option>
-                        <option value="mes" {{ $period === 'mes' ? 'selected' : '' }}>Mes</option>
-                        <option value="bimestre" {{ $period === 'bimestre' ? 'selected' : '' }}>Bimestre</option>
-                        <option value="trimestre" {{ $period === 'trimestre' ? 'selected' : '' }}>Trimestre</option>
-                        <option value="semestre" {{ $period === 'semestre' ? 'selected' : '' }}>Semestre</option>
-                        <option value="anio" {{ $period === 'anio' ? 'selected' : '' }}>Año</option>
-                        <option value="personalizado" {{ $period === 'personalizado' ? 'selected' : '' }}>Personalizado</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Agrupar por
-                    </label>
-
-                    <select name="group_by" class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="dia" {{ $groupBy === 'dia' ? 'selected' : '' }}>Día</option>
-                        <option value="semana" {{ $groupBy === 'semana' ? 'selected' : '' }}>Semana</option>
-                        <option value="mes" {{ $groupBy === 'mes' ? 'selected' : '' }}>Mes</option>
-                        <option value="bimestre" {{ $groupBy === 'bimestre' ? 'selected' : '' }}>Bimestre</option>
-                        <option value="trimestre" {{ $groupBy === 'trimestre' ? 'selected' : '' }}>Trimestre</option>
-                        <option value="semestre" {{ $groupBy === 'semestre' ? 'selected' : '' }}>Semestre</option>
-                        <option value="anio" {{ $groupBy === 'anio' ? 'selected' : '' }}>Año</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Desde
-                    </label>
-
-                    <input type="date"
-                           name="from"
-                           value="{{ $from }}"
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Hasta
-                    </label>
-
-                    <input type="date"
-                           name="to"
-                           value="{{ $to }}"
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Estado
-                    </label>
-
-                    <select name="status" class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="todas" {{ $statusFilter === 'todas' ? 'selected' : '' }}>Todas</option>
-                        <option value="abierta" {{ $statusFilter === 'abierta' ? 'selected' : '' }}>Abierta</option>
-                        <option value="cerrada" {{ $statusFilter === 'cerrada' ? 'selected' : '' }}>Cerrada</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Buscar
-                    </label>
-
-                    <input type="text"
-                           name="search"
-                           value="{{ $search }}"
-                           placeholder="Corte, abrió, cerró o notas..."
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div class="xl:col-span-6 flex justify-end">
-                    <button type="submit"
-                            class="bg-amber-800 hover:bg-amber-900 text-white font-black px-8 py-2.5 rounded-xl transition">
-                        Generar reporte
-                    </button>
-                </div>
-            </div>
-        </form>
-    </div>
-
-    {{-- INTERPRETACIÓN --}}
-    <div class="bg-white rounded-2xl shadow-sm border border-amber-100 p-5">
-        <h2 class="font-serif text-xl font-black text-amber-900 mb-2">
-            Interpretación del reporte
-        </h2>
-
-        <p class="text-sm text-stone-600 leading-relaxed">
-            {{ $executiveSummary }}
-        </p>
-    </div>
-
-    {{-- RESUMEN PRINCIPAL --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Cortes registrados</p>
-            <h3 class="text-2xl font-black text-amber-700 mt-1">{{ $totalCuts }}</h3>
-            <p class="text-xs text-stone-400 mt-1">{{ $closedCuts }} cerrados · {{ $openCuts }} abiertos</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Efectivo esperado</p>
-            <h3 class="text-2xl font-black text-blue-700 mt-1">${{ number_format($expectedTotal, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Fondo + ventas efectivo - gastos</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Efectivo contado</p>
-            <h3 class="text-2xl font-black text-green-700 mt-1">${{ number_format($actualTotal, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Suma de cierres capturados</p>
-        </div>
-
-        <div class="rounded-2xl shadow-md border p-5 text-white {{ $differenceTotal < 0 ? 'bg-gradient-to-br from-red-800 to-stone-900 border-red-800' : 'bg-gradient-to-br from-amber-900 to-stone-900 border-amber-800' }}">
-            <p class="text-xs font-black uppercase text-white/80">Diferencia acumulada</p>
-            <h3 class="text-2xl font-black mt-1">${{ number_format($differenceTotal, 2) }}</h3>
-            <p class="text-xs text-white/70 mt-1">Contado - esperado</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Correcciones</p>
-            <h3 class="text-2xl font-black text-purple-700 mt-1">{{ $adjustmentsCount }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Ajustes administrativos</p>
-        </div>
-    </div>
-
-    {{-- RESUMEN SECUNDARIO --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Ventas en efectivo</p>
-            <h3 class="text-2xl font-black text-green-700 mt-1">${{ number_format($salesCashTotal, 2) }}</h3>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Gastos activos</p>
-            <h3 class="text-2xl font-black text-red-600 mt-1">${{ number_format($expensesTotal, 2) }}</h3>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Flujo de efectivo</p>
-            <h3 class="text-2xl font-black {{ $cashFlow < 0 ? 'text-red-600' : 'text-blue-700' }} mt-1">
-                ${{ number_format($cashFlow, 2) }}
-            </h3>
-            <p class="text-xs text-stone-400 mt-1">Ventas efectivo - gastos</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Tickets</p>
-            <h3 class="text-2xl font-black text-stone-800 mt-1">{{ $completedOrdersCount }}</h3>
-            <p class="text-xs text-stone-400 mt-1">{{ $cancelledOrdersCount }} cancelado(s)</p>
-        </div>
-    </div>
+        @endif
+    </section>
 
     {{-- GRÁFICAS --}}
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -224,7 +43,7 @@
             </h3>
 
             <p class="text-sm text-stone-500 mb-4">
-                Efectivo esperado, contado y diferencias agrupadas por {{ $groupBy }}.
+                Esperado y contado de cortes cerrados, efectivo pendiente en cortes abiertos y diferencias agrupadas por {{ $groupBy }}.
             </p>
 
             <div id="cash-period-chart" class="min-h-[320px]"></div>
@@ -275,7 +94,7 @@
                                     {{ $row['actual_cash'] !== null ? '$' . number_format($row['actual_cash'], 2) : 'Pendiente' }}
                                 </td>
                                 <td class="px-4 py-3 text-right font-black {{ $row['difference'] < 0 ? 'text-red-600' : 'text-green-700' }}">
-                                    ${{ number_format($row['difference'], 2) }}
+                                    {{ $row['difference'] === null ? 'Pendiente' : '$'.number_format($row['difference'], 2) }}
                                 </td>
                             </tr>
                         @empty
@@ -443,7 +262,7 @@
                             </td>
 
                             <td class="px-5 py-4 text-right font-black {{ $row['difference'] < 0 ? 'text-red-600' : 'text-green-700' }}">
-                                ${{ number_format($row['difference'], 2) }}
+                                {{ $row['difference'] === null ? 'Pendiente' : '$'.number_format($row['difference'], 2) }}
                             </td>
 
                             <td class="px-5 py-4 text-center">
@@ -487,6 +306,10 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+        if (typeof ApexCharts !== 'function') {
+            return;
+        }
+
         const moneyFormatter = new Intl.NumberFormat('es-MX', {
             style: 'currency',
             currency: 'MXN'
@@ -505,16 +328,20 @@
             },
             series: [
                 {
-                    name: 'Esperado',
-                    data: cashByPeriod.map(item => Number(item.expected || 0))
+                    name: 'Esperado (cortes cerrados)',
+                    data: cashByPeriod.map(item => Number(item.expected_closed || 0))
                 },
                 {
-                    name: 'Contado',
-                    data: cashByPeriod.map(item => Number(item.actual || 0))
+                    name: 'Contado (cortes cerrados)',
+                    data: cashByPeriod.map(item => item.actual === null ? null : Number(item.actual))
                 },
                 {
-                    name: 'Diferencia',
-                    data: cashByPeriod.map(item => Number(item.difference || 0))
+                    name: 'Pendiente (cortes abiertos)',
+                    data: cashByPeriod.map(item => Number(item.pending_open || 0))
+                },
+                {
+                    name: 'Diferencia (cortes cerrados)',
+                    data: cashByPeriod.map(item => item.difference === null ? null : Number(item.difference))
                 }
             ],
             xaxis: {
@@ -524,7 +351,7 @@
                 curve: 'smooth',
                 width: 3
             },
-            colors: ['#2563eb', '#16a34a', '#dc2626'],
+            colors: ['#49678c', '#16a34a', '#784f3d', '#dc2626'],
             dataLabels: {
                 enabled: false
             },
@@ -552,7 +379,7 @@
             },
             labels: statusBreakdown.map(item => item.label),
             series: statusBreakdown.map(item => Number(item.count || 0)),
-            colors: ['#2563eb', '#16a34a'],
+            colors: ['#49678c', '#16a34a'],
             legend: {
                 position: 'bottom'
             },

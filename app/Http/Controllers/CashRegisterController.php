@@ -5,996 +5,312 @@ namespace App\Http\Controllers;
 use App\Models\CashRegister;
 use App\Models\Expense;
 use App\Models\Order;
-use App\Models\Extra;
-use App\Models\InventoryMovement;
+use App\Services\CashRegisterTotals;
+use App\Services\ChangeOrderState;
+use App\Support\CashAuthorization;
+use App\Support\Decimal;
+use App\Support\InventoryTransaction;
+use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\Hash;
-use App\Models\CashRegisterAdjustment;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Throwable;
 
 class CashRegisterController extends Controller
 {
+    public function __construct(private readonly ChangeOrderState $orderState) {}
+
     public function index(Request $request)
     {
-        $activeRegister = CashRegister::with('user')
-            ->where('status', 'abierta')
-            ->latest()
-            ->first();
-
-        $stats = [];
-        $expenses = collect();
+        CashAuthorization::requireActive($request);
+        $activeRegister = CashRegister::onlyOpen()?->load('user');
         $orders = collect();
-        $salesPoints = 0;
-
+        $expenses = collect();
+        $stats = [];
         if ($activeRegister) {
-            $expenses = Expense::with(['user', 'canceller'])
-                ->where('cash_register_id', $activeRegister->id)
-                ->latest()
-                ->get();
-
-            $activeExpenses = $expenses->where('status', 'activo');
-            $cancelledExpenses = $expenses->where('status', 'cancelado');
-
-            $totalExpenses = $activeExpenses->sum('amount');
-
-            $orders = Order::with(['user', 'canceller', 'items.product', 'customer'])
-                ->where('created_at', '>=', $activeRegister->opened_at)
-                ->latest()
-                ->get();
-
-            $completedOrders = $orders->where('status', 'completado');
-            $cancelledOrders = $orders->where('status', 'cancelado');
-
-            $salesCash = $completedOrders->where('payment_method', 'efectivo')->sum('total');
-            $salesCard = $completedOrders->where('payment_method', 'tarjeta')->sum('total');
-            $salesPoints = $completedOrders->where('payment_method', 'puntos')->sum('total');
-
-            $totalSales = $salesCash + $salesCard;
-            $expectedCash = $activeRegister->opening_amount + $salesCash - $totalExpenses;
-
-            $stats = [
-                'total_sales' => $totalSales,
-                'sales_cash' => $salesCash,
-                'sales_card' => $salesCard,
-                'sales_points' => $salesPoints,
-                'total_expenses' => $totalExpenses,
-                'expected_cash' => $expectedCash,
-                'orders_count' => $completedOrders->count(),
-                'cancelled_orders_count' => $cancelledOrders->count(),
-                'expenses_count' => $activeExpenses->count(),
-                'cancelled_expenses_count' => $cancelledExpenses->count(),
-                'cash_flow' => $salesCash - $totalExpenses,
-            ];
+            [$orders, $expenses] = $this->entries($activeRegister);
+            $stats = CashRegisterTotals::for($activeRegister, $orders, $expenses);
         }
-
-        /*
-        |--------------------------------------------------------------------------
-        | Historial completo con filtros
-        |--------------------------------------------------------------------------
-        */
         $statusFilter = $request->input('status', 'cerrada');
         $from = $request->input('from');
         $to = $request->input('to');
+        $history = CashRegister::with(['user', 'closedBy'])->latest('opened_at')
+            ->when(in_array($statusFilter, ['abierta', 'cerrada'], true), fn ($query) => $query->where('status', $statusFilter))
+            ->when($from, fn ($query) => $query->whereDate('opened_at', '>=', $from))
+            ->when($to, fn ($query) => $query->whereDate('opened_at', '<=', $to))
+            ->paginate(10)->withQueryString();
 
-        $historyQuery = CashRegister::with(['user', 'closedBy'])
-            ->orderByDesc('opened_at');
-
-        if (in_array($statusFilter, ['abierta', 'cerrada'])) {
-            $historyQuery->where('status', $statusFilter);
-        }
-
-        if ($from) {
-            $historyQuery->whereDate('opened_at', '>=', $from);
-        }
-
-        if ($to) {
-            $historyQuery->whereDate('opened_at', '<=', $to);
-        }
-
-        $history = $historyQuery
-            ->paginate(10)
-            ->withQueryString();
+        $unassigned = $request->user()->role === 'admin'
+            ? Order::whereNull('cash_register_id')->with(['canceller', 'stateChanges.user', 'stateChanges.pointMovements', 'refunds.requester', 'refunds.resolution.user'])
+                ->latest('id')->paginate(5, ['*'], 'sin_turno')->withQueryString()
+            : null;
 
         return view('cash_registers.index', compact(
-            'activeRegister',
-            'stats',
-            'expenses',
-            'history',
-            'orders',
-            'salesPoints',
-            'statusFilter',
-            'from',
-            'to'
+            'activeRegister', 'stats', 'expenses', 'history', 'orders', 'statusFilter', 'from', 'to', 'unassigned'
+        ) + ['salesPoints' => $stats['sales_points'] ?? 0]);
+    }
+
+    public function show(Request $request, CashRegister $cashRegister)
+    {
+        CashAuthorization::requireActive($request);
+        $cashRegister->load(['user', 'closedBy']);
+        [$orders, $expenses] = $this->entries($cashRegister);
+        $stats = CashRegisterTotals::for($cashRegister, $orders, $expenses);
+        $start = $cashRegister->opened_at;
+        $end = $cashRegister->closed_at ?? now();
+        $adjustments = $cashRegister->adjustments()->with('user')->latest('id')->get();
+        $payoutRegister = CashRegister::onlyOpen();
+
+        return view('cash_registers.show', compact(
+            'cashRegister', 'expenses', 'orders', 'stats', 'start', 'end', 'adjustments', 'payoutRegister'
         ));
     }
 
-    public function show(CashRegister $cashRegister)
+    private function entries(CashRegister $register): array
     {
-        $cashRegister->load(['user', 'closedBy', 'adjustments.user']);
-
-        $start = $cashRegister->opened_at;
-        $end = $cashRegister->closed_at ?? now();
-
-        $expenses = Expense::with(['user', 'canceller'])
-            ->where('cash_register_id', $cashRegister->id)
-            ->latest()
-            ->get();
-
-        $activeExpenses = $expenses->where('status', 'activo');
-        $cancelledExpenses = $expenses->where('status', 'cancelado');
-
-        $orders = Order::with(['user', 'canceller', 'items.product', 'customer'])
-            ->where('created_at', '>=', $start)
-            ->where('created_at', '<=', $end)
-            ->latest()
-            ->get();
-
-        $completedOrders = $orders->where('status', 'completado');
-        $cancelledOrders = $orders->where('status', 'cancelado');
-
-        $salesCash = $completedOrders->where('payment_method', 'efectivo')->sum('total');
-        $salesCard = $completedOrders->where('payment_method', 'tarjeta')->sum('total');
-        $salesPoints = $completedOrders->where('payment_method', 'puntos')->sum('total');
-
-        $totalExpenses = $activeExpenses->sum('amount');
-        $totalSales = $salesCash + $salesCard;
-
-        $calculatedExpectedCash = $cashRegister->opening_amount + $salesCash - $totalExpenses;
-
-        $expectedCash = $calculatedExpectedCash;
-        $actualCash = $cashRegister->actual_amount;
-
-        $difference = $actualCash !== null
-            ? $actualCash - $expectedCash
-            : null;
-
-        $stats = [
-            'sales_cash' => $salesCash,
-            'sales_card' => $salesCard,
-            'sales_points' => $salesPoints,
-            'total_sales' => $totalSales,
-            'total_expenses' => $totalExpenses,
-            'expected_cash' => $expectedCash,
-            'calculated_expected_cash' => $calculatedExpectedCash,
-            'actual_cash' => $actualCash,
-            'difference' => $difference,
-            'orders_count' => $completedOrders->count(),
-            'cancelled_orders_count' => $cancelledOrders->count(),
-            'expenses_count' => $activeExpenses->count(),
-            'cancelled_expenses_count' => $cancelledExpenses->count(),
-            'total_tickets' => $orders->count(),
+        return [
+            $register->orders()->with(['user', 'customer', 'canceller', 'items.product', 'items.consumptions', 'inventoryManifest',
+                'stateChanges.user', 'stateChanges.pointMovements', 'latestStateChange', 'refunds.requester', 'refunds.resolution.user'])
+                ->withExists([
+                    'refunds as has_pending_refund' => fn ($query) => $query->pending(),
+                    'refunds as has_confirmed_refund' => fn ($query) => $query->whereHas('resolution', fn ($row) => $row->where('kind', 'confirmado')),
+                ])->latest('id')->get(),
+            $register->expenses()->with(['user', 'canceller', 'refundResolution.refund'])->withExists('refundResolution')->latest('id')->get(),
         ];
-        
-        $adjustments = $cashRegister->adjustments()
-        ->with('user')
-        ->latest()
-        ->get();
-
-        return view('cash_registers.show', compact(
-            'cashRegister',
-            'expenses',
-            'orders',
-            'stats',
-            'start',
-            'end',
-            'adjustments'
-        ));
     }
 
     public function open(Request $request)
     {
-        $request->validate([
-            'opening_amount' => 'required|numeric|min:0'
-        ]);
+        $data = $request->validate(['opening_amount' => ['required', Decimal::rule()]]);
 
-        if (CashRegister::where('status', 'abierta')->exists()) {
-            return back()->with('error', 'Ya existe una caja abierta.');
-        }
+        return $this->mutate($request, function () use ($request, $data) {
+            InventoryTransaction::run(function () use ($request, $data) {
+                if (CashRegister::where('status', 'abierta')->exists()) {
+                    throw ValidationException::withMessages(['caja' => 'Ya existe una caja abierta.']);
+                }
 
-        CashRegister::create([
-            'user_id' => Auth::id(),
-            'opening_amount' => $request->opening_amount,
-            'status' => 'abierta',
-            'opened_at' => Carbon::now()
-        ]);
-
-        return back()->with('success', 'Caja abierta correctamente.');
+                CashRegister::create($data + [
+                    'user_id' => $request->user()->id, 'status' => 'abierta', 'opened_at' => now(),
+                ]);
+            });
+        }, 'Caja abierta correctamente.');
     }
 
     public function storeExpense(Request $request)
     {
-        $request->validate([
+        $data = $request->validate([
+            'cash_register_id' => 'required|integer|min:1',
             'description' => 'required|string|max:255',
-            'amount' => 'required|numeric|min:1',
-            'category' => 'required|string'
+            'amount' => ['required', Decimal::rule(min: 100)],
+            'category' => 'required|string|max:255',
         ]);
 
-        $activeRegister = CashRegister::where('status', 'abierta')->first();
-
-        if (!$activeRegister) {
-            return back()->with('error', 'Caja cerrada.');
-        }
-
-        Expense::create([
-            'user_id' => Auth::id(),
-            'cash_register_id' => $activeRegister->id,
-            'description' => $request->description,
-            'amount' => $request->amount,
-            'category' => $request->category
-        ]);
-
-        return back()->with('success', 'Gasto registrado.');
+        return $this->mutate($request, function () use ($request, $data) {
+            InventoryTransaction::run(function () use ($request, $data) {
+                $register = $this->lockOpen($data['cash_register_id']);
+                $register->expenses()->create($data + ['user_id' => $request->user()->id, 'status' => 'activo']);
+            });
+        }, 'Gasto registrado.');
     }
 
     public function close(Request $request)
     {
-        $request->validate([
-            'actual_amount' => 'required|numeric|min:0',
-            'expected_amount' => 'required|numeric',
-            'notes' => 'nullable|string'
+        $data = $request->validate([
+            'cash_register_id' => 'required|integer|min:1',
+            'actual_amount' => ['required', Decimal::rule()],
+            'notes' => 'nullable|string|max:1000',
         ]);
 
-        $activeRegister = CashRegister::where('status', 'abierta')->first();
-
-        if (!$activeRegister) {
-            return back()->with('error', 'No hay caja abierta.');
-        }
-
-        $difference = $request->actual_amount - $request->expected_amount;
-
-        $activeRegister->update([
-            'expected_amount' => $request->expected_amount,
-            'actual_amount' => $request->actual_amount,
-            'difference_amount' => $difference,
-            'closed_by' => Auth::id(),
-            'notes' => $request->notes,
-            'status' => 'cerrada',
-            'closed_at' => Carbon::now()
-        ]);
-
-        return back()->with('success', '¡Corte de caja realizado con éxito! La auditoría del cierre fue registrada.');
+        return $this->mutate($request, function () use ($request, $data) {
+            InventoryTransaction::run(function () use ($request, $data) {
+                $register = $this->lockOpen($data['cash_register_id']);
+                $register->fill([
+                    'actual_amount' => $data['actual_amount'],
+                    'closed_by' => $request->user()->id,
+                    'notes' => $data['notes'] ?? null,
+                    'status' => 'cerrada',
+                    'closed_at' => now(),
+                ]);
+                $register->fill(CashRegisterTotals::amountsForUpdate($register));
+                $register->closing_snapshot = [
+                    'source' => 'cierre',
+                    'opening_amount' => $register->opening_amount,
+                    'expected_amount' => $register->expected_amount,
+                    'actual_amount' => $register->actual_amount,
+                    'difference_amount' => $register->difference_amount,
+                    'closed_at' => $register->closed_at->toDateTimeString(),
+                    'closed_by' => $register->closed_by,
+                    'notes' => $register->notes,
+                ];
+                $register->save();
+            });
+        }, 'Corte registrado con el efectivo esperado calculado en caja.');
     }
 
-    // --- CANCELACIÓN INTELIGENTE ---
+    private function lockOpen(int $id): CashRegister
+    {
+        $register = CashRegister::whereKey($id)->where('status', 'abierta')->lockForUpdate()->first();
+        if (! $register) {
+            throw ValidationException::withMessages(['caja' => 'Este turno ya está cerrado o no está disponible. Actualiza la página.']);
+        }
+
+        return $register;
+    }
+
     public function cancelOrder(Request $request, Order $order)
     {
-        $request->validate([
-            'cancellation_reason' => 'required|string|max:255',
-            'action_type' => 'required|in:devolver,merma'
-        ]);
-
-        if ($order->status === 'cancelado') {
-            return back()->with('error', 'Este ticket ya había sido cancelado.');
-        }
-
-        DB::beginTransaction();
-
-        try {
-            // 1. Cambiamos el estado del ticket
-            $order->update([
-                'status' => 'cancelado',
-                'cancellation_reason' => $request->cancellation_reason,
-                'cancellation_action' => $request->action_type,
-                'cancelled_by' => Auth::id(),
-                'cancelled_at' => now(),
-            ]);
-
-            // 2. Procesamos el inventario según la decisión del usuario
-            foreach ($order->items as $item) {
-                $product = $item->product;
-                $quantity = $item->quantity;
-
-                // A. Materia Prima Base
-                if ($product->use_dynamic_stock) {
-                    foreach ($product->ingredients as $ingredient) {
-                        $needed = $ingredient->pivot->quantity * $quantity;
-                        
-                        if ($request->action_type === 'devolver') {
-                            $ingredient->increment('current_quantity', $needed);
-                            InventoryMovement::create([
-                                'ingredient_id' => $ingredient->id,
-                                'user_id' => Auth::id(),
-                                'type' => 'entrada',
-                                'quantity' => $needed,
-                                'reason' => "Devolución por Ticket Cancelado #{$order->id}",
-                            ]);
-                        } else {
-                            InventoryMovement::create([
-                                'ingredient_id' => $ingredient->id,
-                                'user_id' => Auth::id(),
-                                'type' => 'merma',
-                                'quantity' => $needed,
-                                'reason' => "Merma por Ticket Cancelado #{$order->id} ({$request->cancellation_reason})",
-                            ]);
-                        }
-                    }
-                } else {
-                    if ($request->action_type === 'devolver') {
-                        $product->increment('stock', $quantity);
-                    }
-                }
-
-                // B. Materia Prima de los Extras
-                if (!empty($item->extras)) {
-                    foreach ($item->extras as $extraData) {
-                        $extraModel = Extra::with('ingredients')->find($extraData['id']);
-                        if ($extraModel) {
-                            foreach ($extraModel->ingredients as $extraIng) {
-                                $needed = $extraIng->pivot->quantity * $quantity;
-                                
-                                if ($request->action_type === 'devolver') {
-                                    $extraIng->increment('current_quantity', $needed);
-                                    InventoryMovement::create([
-                                        'ingredient_id' => $extraIng->id,
-                                        'user_id' => Auth::id(),
-                                        'type' => 'entrada',
-                                        'quantity' => $needed,
-                                        'reason' => "Devolución Extra por Ticket Cancelado #{$order->id}",
-                                    ]);
-                                } else {
-                                    InventoryMovement::create([
-                                        'ingredient_id' => $extraIng->id,
-                                        'user_id' => Auth::id(),
-                                        'type' => 'merma',
-                                        'quantity' => $needed,
-                                        'reason' => "Merma Extra por Ticket Cancelado #{$order->id}",
-                                    ]);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // C. Actualizar stock visual del producto (Solo si devolvimos)
-                if ($product->use_dynamic_stock && $request->action_type === 'devolver') {
-                    $product->refresh();
-                    $product->update(['stock' => $product->calculated_stock]);
-                }
-            }
-
-            DB::commit();
-            
-            $mensaje = $request->action_type === 'devolver' 
-                ? 'Ticket cancelado correctamente. La venta dejó de contar en caja y los insumos regresaron al inventario.' 
-                : 'Ticket cancelado correctamente. La venta dejó de contar en caja y los insumos fueron registrados como merma.';
-            
-            return back()->with('success', $mensaje);
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Error al cancelar: ' . $e->getMessage());
-        }
-    }
-
-    // SEGURIDAD: CANCELAR GASTOS CON CONTRASEÑA Y MOTIVO
-    public function destroyExpense(Request $request, Expense $expense)
-    {
-        $request->validate([
-            'admin_password' => 'required|string',
-            'cancellation_reason' => 'required|string|max:255' // AHORA EXIGIMOS MOTIVO
-        ]);
-
-        $user = Auth::user();
-
-        // Verificamos que sea Admin/Gerente y contraseña correcta
-        if (!in_array($user->role, ['admin', 'gerente']) || !Hash::check($request->admin_password, $user->password)) {
-            return back()->with('error', '⛔ Contraseña incorrecta o no tienes permisos suficientes.');
-        }
-
-        if ($expense->status === 'cancelado') {
-            return back()->with('error', 'Este gasto ya estaba cancelado.');
-        }
-
-        DB::beginTransaction();
-
-        try {
-            $expense->update([
-                'status' => 'cancelado',
-                'cancelled_by' => $user->id,
-                'cancellation_reason' => $request->cancellation_reason,
-                'cancelled_at' => now(),
-            ]);
-
-            DB::commit();
-            if ($expense->cashRegister) {
-                $this->recalculateCashRegisterTotals($expense->cashRegister);
-            }
-            return back()->with('success', 'Gasto anulado. El dinero vuelve a estar disponible en caja.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Hubo un error al anular el gasto: ' . $e->getMessage());
-        }
-    }
-
-    public function adjust(Request $request, CashRegister $cashRegister)
-    {
-        $user = Auth::user();
-
-        if (!$user || $user->role !== 'admin') {
-            return back()->with('error', 'Solo un administrador puede realizar correcciones en cortes de caja.');
-        }
-
-        $request->validate([
-            'opening_amount' => 'required|numeric|min:0',
-            'actual_amount' => 'nullable|numeric|min:0',
-            'notes' => 'nullable|string|max:1000',
-            'admin_password' => 'required|string',
-            'adjustment_reason' => 'required|string|min:5|max:1000',
-        ], [
-            'admin_password.required' => 'Debes escribir tu contraseña de administrador para guardar la corrección.',
-            'adjustment_reason.required' => 'Debes escribir el motivo de la corrección.',
-            'adjustment_reason.min' => 'El motivo de la corrección debe tener al menos 5 caracteres.',
-            'opening_amount.required' => 'El fondo inicial es obligatorio.',
-        ]);
-
-        if (!Hash::check($request->admin_password, $user->password)) {
-            return back()
-                ->withErrors(['admin_password' => 'La contraseña del administrador no es correcta. No se guardaron cambios.'])
-                ->withInput();
-        }
-
-        DB::beginTransaction();
-
-        try {
-            $oldValues = [
-                'opening_amount' => $cashRegister->opening_amount,
-                'expected_amount' => $cashRegister->expected_amount,
-                'actual_amount' => $cashRegister->actual_amount,
-                'difference_amount' => $cashRegister->difference_amount,
-                'notes' => $cashRegister->notes,
-            ];
-
-            $start = $cashRegister->opened_at;
-            $end = $cashRegister->closed_at ?? now();
-
-            $salesCash = Order::where('status', 'completado')
-                ->where('payment_method', 'efectivo')
-                ->where('created_at', '>=', $start)
-                ->where('created_at', '<=', $end)
-                ->sum('total');
-
-            $totalExpenses = Expense::where('cash_register_id', $cashRegister->id)
-                ->where('status', 'activo')
-                ->sum('amount');
-
-            $newOpeningAmount = (float) $request->opening_amount;
-            $newExpectedAmount = $newOpeningAmount + $salesCash - $totalExpenses;
-
-            $newActualAmount = $request->actual_amount !== null && $request->actual_amount !== ''
-                ? (float) $request->actual_amount
-                : null;
-
-            $newDifferenceAmount = $newActualAmount !== null
-                ? $newActualAmount - $newExpectedAmount
-                : null;
-
-            $newValues = [
-                'opening_amount' => $newOpeningAmount,
-                'expected_amount' => $newExpectedAmount,
-                'actual_amount' => $newActualAmount,
-                'difference_amount' => $newDifferenceAmount,
-                'notes' => $request->notes,
-            ];
-
-            $labels = [
-                'opening_amount' => 'Fondo inicial',
-                'expected_amount' => 'Efectivo esperado',
-                'actual_amount' => 'Efectivo contado',
-                'difference_amount' => 'Diferencia',
-                'notes' => 'Notas del cierre',
-            ];
-
-            $changes = 0;
-
-            foreach ($newValues as $field => $newValue) {
-                $oldValue = $oldValues[$field];
-
-                $oldComparable = is_numeric($oldValue) ? number_format((float) $oldValue, 2, '.', '') : trim((string) $oldValue);
-                $newComparable = is_numeric($newValue) ? number_format((float) $newValue, 2, '.', '') : trim((string) $newValue);
-
-                if ($oldComparable !== $newComparable) {
-                    CashRegisterAdjustment::create([
-                        'cash_register_id' => $cashRegister->id,
-                        'user_id' => $user->id,
-                        'field_name' => $labels[$field] ?? $field,
-                        'old_value' => $oldValue,
-                        'new_value' => $newValue,
-                        'reason' => $request->adjustment_reason,
-                    ]);
-
-                    $changes++;
-                }
-            }
-
-            if ($changes === 0) {
-                DB::rollBack();
-
-                return back()->with('info', 'No se detectaron cambios para guardar.');
-            }
-
-            $cashRegister->update($newValues);
-
-            DB::commit();
-
-            return redirect()
-                ->route('cash_registers.show', $cashRegister)
-                ->with('success', 'Corrección administrativa guardada correctamente. Los datos del corte fueron recalculados.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            return back()->with('error', 'No se pudo guardar la corrección: ' . $e->getMessage());
-        }
-    }
-
-    private function validateAdminPassword(Request $request, string $reasonField = 'adjustment_reason'): void
-    {
-        $request->validate([
-            'admin_password' => 'required|string',
-            $reasonField => 'required|string|min:5|max:1000',
-        ], [
-            'admin_password.required' => 'Debes escribir tu contraseña de administrador.',
-            $reasonField . '.required' => 'Debes escribir el motivo del cambio.',
-            $reasonField . '.min' => 'El motivo debe tener al menos 5 caracteres.',
-        ]);
-
-        $user = Auth::user();
-
-        if (!$user || $user->role !== 'admin') {
-            throw ValidationException::withMessages([
-                'permission' => 'Solo un administrador puede realizar cambios en cortes de caja.',
-            ]);
-        }
-
-        if (!Hash::check($request->admin_password, $user->password)) {
-            throw ValidationException::withMessages([
-                'admin_password' => 'La contraseña del administrador no es correcta.',
-            ]);
-        }
-    }
-
-    private function orderBelongsToCashRegister(CashRegister $cashRegister, Order $order): bool
-    {
-        $start = $cashRegister->opened_at;
-        $end = $cashRegister->closed_at ?? now();
-
-        return $order->created_at >= $start && $order->created_at <= $end;
-    }
-
-    private function recalculateCashRegisterTotals(CashRegister $cashRegister): void
-    {
-        $start = $cashRegister->opened_at;
-        $end = $cashRegister->closed_at ?? now();
-
-        $salesCash = Order::where('status', 'completado')
-            ->where('payment_method', 'efectivo')
-            ->where('created_at', '>=', $start)
-            ->where('created_at', '<=', $end)
-            ->sum('total');
-
-        $totalExpenses = Expense::where('cash_register_id', $cashRegister->id)
-            ->where('status', 'activo')
-            ->sum('amount');
-
-        $expectedAmount = $cashRegister->opening_amount + $salesCash - $totalExpenses;
-
-        $differenceAmount = $cashRegister->actual_amount !== null
-            ? $cashRegister->actual_amount - $expectedAmount
-            : null;
-
-        $cashRegister->update([
-            'expected_amount' => $expectedAmount,
-            'difference_amount' => $differenceAmount,
-        ]);
-    }
-
-    private function returnOrderInventory(Order $order, string $reason): void
-    {
-        $order->loadMissing(['items.product.ingredients']);
-
-        foreach ($order->items as $item) {
-            $product = $item->product;
-            $quantity = $item->quantity;
-
-            if (!$product) {
-                continue;
-            }
-
-            if ($product->use_dynamic_stock) {
-                foreach ($product->ingredients as $ingredient) {
-                    $needed = $ingredient->pivot->quantity * $quantity;
-
-                    if ($needed > 0) {
-                        $ingredient->increment('current_quantity', $needed);
-
-                        InventoryMovement::create([
-                            'ingredient_id' => $ingredient->id,
-                            'user_id' => Auth::id(),
-                            'type' => 'entrada',
-                            'quantity' => $needed,
-                            'reason' => $reason,
-                        ]);
-                    }
-                }
-            } else {
-                $product->increment('stock', $quantity);
-            }
-
-            if (!empty($item->extras)) {
-                foreach ($item->extras as $extraData) {
-                    $extraModel = Extra::with('ingredients')->find($extraData['id'] ?? null);
-
-                    if (!$extraModel) {
-                        continue;
-                    }
-
-                    foreach ($extraModel->ingredients as $extraIng) {
-                        $needed = $extraIng->pivot->quantity * $quantity;
-
-                        if ($needed > 0) {
-                            $extraIng->increment('current_quantity', $needed);
-
-                            InventoryMovement::create([
-                                'ingredient_id' => $extraIng->id,
-                                'user_id' => Auth::id(),
-                                'type' => 'entrada',
-                                'quantity' => $needed,
-                                'reason' => $reason,
-                            ]);
-                        }
-                    }
-                }
-            }
-
-            if ($product->use_dynamic_stock) {
-                $product->refresh();
-
-                if ($product->calculated_stock !== null) {
-                    $product->update(['stock' => $product->calculated_stock]);
-                }
-            }
-        }
-    }
-
-    private function consumeOrderInventoryAgain(Order $order, string $reason): void
-    {
-        $order->loadMissing(['items.product.ingredients']);
-
-        foreach ($order->items as $item) {
-            $product = $item->product;
-            $quantity = $item->quantity;
-
-            if (!$product) {
-                continue;
-            }
-
-            if ($product->use_dynamic_stock) {
-                foreach ($product->ingredients as $ingredient) {
-                    $needed = $ingredient->pivot->quantity * $quantity;
-
-                    if ($needed > 0 && $ingredient->current_quantity < $needed) {
-                        throw new \Exception("No hay suficiente inventario de {$ingredient->name} para habilitar nuevamente el ticket.");
-                    }
-                }
-
-                foreach ($product->ingredients as $ingredient) {
-                    $needed = $ingredient->pivot->quantity * $quantity;
-
-                    if ($needed > 0) {
-                        $ingredient->decrement('current_quantity', $needed);
-
-                        InventoryMovement::create([
-                            'ingredient_id' => $ingredient->id,
-                            'user_id' => Auth::id(),
-                            'type' => 'venta',
-                            'quantity' => $needed,
-                            'reason' => $reason,
-                        ]);
-                    }
-                }
-            } else {
-                if ($product->stock < $quantity) {
-                    throw new \Exception("No hay stock suficiente de {$product->name} para habilitar nuevamente el ticket.");
-                }
-
-                $product->decrement('stock', $quantity);
-            }
-
-            if (!empty($item->extras)) {
-                foreach ($item->extras as $extraData) {
-                    $extraModel = Extra::with('ingredients')->find($extraData['id'] ?? null);
-
-                    if (!$extraModel) {
-                        continue;
-                    }
-
-                    foreach ($extraModel->ingredients as $extraIng) {
-                        $needed = $extraIng->pivot->quantity * $quantity;
-
-                        if ($needed > 0 && $extraIng->current_quantity < $needed) {
-                            throw new \Exception("No hay suficiente inventario de {$extraIng->name} para habilitar nuevamente el extra {$extraModel->name}.");
-                        }
-                    }
-
-                    foreach ($extraModel->ingredients as $extraIng) {
-                        $needed = $extraIng->pivot->quantity * $quantity;
-
-                        if ($needed > 0) {
-                            $extraIng->decrement('current_quantity', $needed);
-
-                            InventoryMovement::create([
-                                'ingredient_id' => $extraIng->id,
-                                'user_id' => Auth::id(),
-                                'type' => 'venta',
-                                'quantity' => $needed,
-                                'reason' => $reason,
-                            ]);
-                        }
-                    }
-                }
-            }
-
-            if ($product->use_dynamic_stock) {
-                $product->refresh();
-
-                if ($product->calculated_stock !== null) {
-                    $product->update(['stock' => $product->calculated_stock]);
-                }
-            }
-        }
+        return $this->changeOrder($request, $order, null, restore: false);
     }
 
     public function cancelOrderFromCut(Request $request, CashRegister $cashRegister, Order $order)
     {
-        $request->validate([
-            'action_type' => 'required|in:devolver,merma',
-        ], [
-            'action_type.required' => 'Debes indicar si los insumos se devuelven o se registran como merma.',
-        ]);
-
-        try {
-            $this->validateAdminPassword($request, 'cancellation_reason');
-        } catch (ValidationException $e) {
-            return back()->withErrors($e->errors())->withInput();
-        }
-
-        if (!$this->orderBelongsToCashRegister($cashRegister, $order)) {
-            return back()->with('error', 'Este ticket no pertenece al corte seleccionado.');
-        }
-
-        if ($order->status === 'cancelado') {
-            return back()->with('error', 'Este ticket ya está cancelado.');
-        }
-
-        DB::beginTransaction();
-
-        try {
-            $oldStatus = $order->status;
-
-            $order->update([
-                'status' => 'cancelado',
-                'cancellation_reason' => $request->cancellation_reason,
-                'cancellation_action' => $request->action_type,
-                'cancelled_by' => Auth::id(),
-                'cancelled_at' => now(),
-            ]);
-
-            if ($request->action_type === 'devolver') {
-                $this->returnOrderInventory(
-                    $order,
-                    "Devolución administrativa por cancelación de Ticket #{$order->id}"
-                );
-            } else {
-                $order->loadMissing(['items.product.ingredients']);
-
-                foreach ($order->items as $item) {
-                    $product = $item->product;
-
-                    if (!$product || !$product->use_dynamic_stock) {
-                        continue;
-                    }
-
-                    foreach ($product->ingredients as $ingredient) {
-                        $needed = $ingredient->pivot->quantity * $item->quantity;
-
-                        if ($needed > 0) {
-                            InventoryMovement::create([
-                                'ingredient_id' => $ingredient->id,
-                                'user_id' => Auth::id(),
-                                'type' => 'merma',
-                                'quantity' => $needed,
-                                'reason' => "Merma administrativa por cancelación de Ticket #{$order->id}: {$request->cancellation_reason}",
-                            ]);
-                        }
-                    }
-                }
-            }
-
-            $this->recalculateCashRegisterTotals($cashRegister);
-
-            CashRegisterAdjustment::create([
-                'cash_register_id' => $cashRegister->id,
-                'user_id' => Auth::id(),
-                'field_name' => 'Ticket cancelado',
-                'old_value' => "Ticket #{$order->id} | Estado: {$oldStatus} | Total: $" . number_format($order->total, 2),
-                'new_value' => "Cancelado | Acción: {$request->action_type}",
-                'reason' => $request->cancellation_reason,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('cash_registers.show', $cashRegister)
-                ->with('success', 'Ticket cancelado correctamente y corte recalculado.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            return back()->with('error', 'No se pudo cancelar el ticket: ' . $e->getMessage());
-        }
+        return $this->changeOrder($request, $order, $cashRegister, restore: false);
     }
 
     public function restoreOrderFromCut(Request $request, CashRegister $cashRegister, Order $order)
     {
-        try {
-            $this->validateAdminPassword($request, 'restore_reason');
-        } catch (ValidationException $e) {
-            return back()->withErrors($e->errors())->withInput();
+        return $this->changeOrder($request, $order, $cashRegister, restore: true);
+    }
+
+    private function changeOrder(Request $request, Order $order, ?CashRegister $register, bool $restore)
+    {
+        $reasonField = $restore ? 'restore_reason' : 'cancellation_reason';
+        $rules = ['version' => 'required|integer|min:0'];
+        if (! $restore) {
+            $rules += [
+                'action_type' => 'required|in:devolver,merma',
+                'payout_register_id' => 'nullable|integer|min:1',
+            ];
         }
+        $data = $this->authorizeChange($request, $reasonField, $register !== null, $rules);
+        $message = match (true) {
+            $restore => 'Ticket habilitado y corte actualizado.',
+            $order->cash_register_id === null => 'Merma registrada para el ticket sin turno verificable.',
+            default => 'Ticket cancelado y corte actualizado.',
+        };
 
-        if (!$this->orderBelongsToCashRegister($cashRegister, $order)) {
-            return back()->with('error', 'Este ticket no pertenece al corte seleccionado.');
-        }
+        return $this->mutate($request, fn () => $this->orderState->execute(
+            $order->id, $register?->id, $data['version'], $request->user(),
+            $data[$reasonField], $data['action_type'] ?? null,
+            isset($data['payout_register_id']) ? (int) $data['payout_register_id'] : null,
+        ), $message, $register);
+    }
 
-        if ($order->status === 'completado') {
-            return back()->with('error', 'Este ticket ya está habilitado.');
-        }
+    public function adjust(Request $request, CashRegister $cashRegister)
+    {
+        $data = $this->authorizeChange($request, 'adjustment_reason', true, [
+            'opening_amount' => ['required', Decimal::rule()],
+            'actual_amount' => ['nullable', Decimal::rule()],
+            'notes' => 'nullable|string|max:1000',
+        ]);
 
-        DB::beginTransaction();
+        return $this->mutate($request, function () use ($request, $cashRegister, $data) {
+            InventoryTransaction::run(function () use ($request, $cashRegister, $data) {
+                $register = CashRegister::lockForUpdate()->findOrFail($cashRegister->id);
+                $changes = ['opening_amount' => $data['opening_amount'], 'notes' => $data['notes'] ?? null];
+                if ($register->status === 'cerrada') {
+                    if (! isset($data['actual_amount'])) {
+                        throw ValidationException::withMessages(['actual_amount' => 'Captura el monto contado para corregir un corte cerrado.']);
+                    }
 
-        try {
-            $oldValue = "Ticket #{$order->id} cancelado | Acción anterior: {$order->cancellation_action}";
+                    $changes['actual_amount'] = $data['actual_amount'];
+                }
 
-            if ($order->cancellation_action === 'devolver') {
-                $this->consumeOrderInventoryAgain(
-                    $order,
-                    "Reactivación administrativa de Ticket #{$order->id}"
-                );
-            }
+                $register->fill($changes);
+                $changes += CashRegisterTotals::amountsForUpdate($register);
+                $count = CashRegisterTotals::auditChanges($register, $changes, $request->user()->id, $data['adjustment_reason']);
+                if ($count === 0) {
+                    throw ValidationException::withMessages(['caja' => 'El corte ya registra esos valores.']);
+                }
 
-            $order->update([
-                'status' => 'completado',
-                'cancellation_reason' => null,
-                'cancellation_action' => null,
-                'cancelled_by' => null,
-                'cancelled_at' => null,
-            ]);
+                $register->update($changes);
+            });
+        }, 'Corrección administrativa guardada.', $cashRegister);
+    }
 
-            $this->recalculateCashRegisterTotals($cashRegister);
-
-            CashRegisterAdjustment::create([
-                'cash_register_id' => $cashRegister->id,
-                'user_id' => Auth::id(),
-                'field_name' => 'Ticket habilitado',
-                'old_value' => $oldValue,
-                'new_value' => "Ticket #{$order->id} completado nuevamente | Total: $" . number_format($order->total, 2),
-                'reason' => $request->restore_reason,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('cash_registers.show', $cashRegister)
-                ->with('success', 'Ticket habilitado correctamente y corte recalculado.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            return back()->with('error', 'No se pudo habilitar el ticket: ' . $e->getMessage());
-        }
+    public function destroyExpense(Request $request, Expense $expense)
+    {
+        return $this->changeExpense($request, $expense, null, restore: false);
     }
 
     public function cancelExpenseFromCut(Request $request, CashRegister $cashRegister, Expense $expense)
     {
-        try {
-            $this->validateAdminPassword($request, 'cancellation_reason');
-        } catch (ValidationException $e) {
-            return back()->withErrors($e->errors())->withInput();
-        }
-
-        if ($expense->cash_register_id !== $cashRegister->id) {
-            return back()->with('error', 'Este gasto no pertenece al corte seleccionado.');
-        }
-
-        if ($expense->status === 'cancelado') {
-            return back()->with('error', 'Este gasto ya está cancelado.');
-        }
-
-        DB::beginTransaction();
-
-        try {
-            $expense->update([
-                'status' => 'cancelado',
-                'cancelled_by' => Auth::id(),
-                'cancellation_reason' => $request->cancellation_reason,
-                'cancelled_at' => now(),
-            ]);
-
-            $this->recalculateCashRegisterTotals($cashRegister);
-
-            CashRegisterAdjustment::create([
-                'cash_register_id' => $cashRegister->id,
-                'user_id' => Auth::id(),
-                'field_name' => 'Gasto cancelado',
-                'old_value' => "Activo | {$expense->description} | $" . number_format($expense->amount, 2),
-                'new_value' => "Cancelado",
-                'reason' => $request->cancellation_reason,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('cash_registers.show', $cashRegister)
-                ->with('success', 'Gasto cancelado correctamente y corte recalculado.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            return back()->with('error', 'No se pudo cancelar el gasto: ' . $e->getMessage());
-        }
+        return $this->changeExpense($request, $expense, $cashRegister, restore: false);
     }
 
     public function restoreExpenseFromCut(Request $request, CashRegister $cashRegister, Expense $expense)
     {
+        return $this->changeExpense($request, $expense, $cashRegister, restore: true);
+    }
+
+    private function changeExpense(Request $request, Expense $expense, ?CashRegister $selected, bool $restore)
+    {
+        $reasonField = $restore ? 'restore_reason' : 'cancellation_reason';
+        $data = $this->authorizeChange($request, $reasonField, $selected !== null, ['version' => 'required|integer|min:0']);
+        $reason = $data[$reasonField];
+        $version = (int) $data['version'];
+        $userId = $request->user()->id;
+
+        return $this->mutate($request, function () use ($expense, $selected, $restore, $reason, $userId, $version) {
+            InventoryTransaction::run(function () use ($expense, $selected, $restore, $reason, $userId, $version) {
+                $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+                $register = CashRegister::lockForUpdate()->findOrFail($expense->cash_register_id);
+
+                if (($selected && $register->id !== $selected->id) || (! $selected && $register->status !== 'abierta')) {
+                    throw ValidationException::withMessages(['gasto' => 'Este gasto no pertenece al turno seleccionado.']);
+                }
+                if ($expense->refundResolution()->exists()) {
+                    throw ValidationException::withMessages(['gasto' => 'La salida por cancelación forma parte del historial financiero.']);
+                }
+
+                $before = $restore ? 'cancelado' : 'activo';
+                $after = $restore ? 'activo' : 'cancelado';
+                if ($expense->status !== $before || $expense->lifecycle_version !== $version) {
+                    throw ValidationException::withMessages(['gasto' => 'El gasto ya cambió de estado. Actualiza el corte.']);
+                }
+
+                $expense->update([
+                    'status' => $after,
+                    'lifecycle_version' => $version + 1,
+                    'cancelled_by' => $restore ? null : $userId,
+                    'cancellation_reason' => $restore ? null : $reason,
+                    'cancelled_at' => $restore ? null : now(),
+                ]);
+
+                $register->adjustments()->create([
+                    'user_id' => $userId,
+                    'field_name' => "Gasto #{$expense->id}",
+                    'old_value' => $before,
+                    'new_value' => $after,
+                    'reason' => $reason,
+                ]);
+                CashRegisterTotals::recalculate($register, $userId, "Gasto #{$expense->id} · {$reason}");
+            });
+        }, $restore ? 'Gasto habilitado y corte actualizado.' : 'Gasto cancelado y corte actualizado.', $selected);
+    }
+
+    private function authorizeChange(Request $request, string $reasonField, bool $adminOnly, array $rules = []): array
+    {
+        return CashAuthorization::confirm($request, $rules, $reasonField, $adminOnly);
+    }
+
+    private function mutate(Request $request, Closure $operation, string $message, ?CashRegister $redirect = null)
+    {
+        abort_unless($request->user()?->active, 403);
+
         try {
-            $this->validateAdminPassword($request, 'restore_reason');
-        } catch (ValidationException $e) {
-            return back()->withErrors($e->errors())->withInput();
+            $operation();
+        } catch (ValidationException|HttpExceptionInterface $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            report($exception);
+            $message = 'No se pudo aplicar el cambio. Revisa el estado del corte antes de reintentar.';
+
+            return $request->expectsJson() ? response()->json(['message' => $message], 500) : back()->with('error', $message);
         }
 
-        if ($expense->cash_register_id !== $cashRegister->id) {
-            return back()->with('error', 'Este gasto no pertenece al corte seleccionado.');
-        }
-
-        if ($expense->status === 'activo') {
-            return back()->with('error', 'Este gasto ya está habilitado.');
-        }
-
-        DB::beginTransaction();
-
-        try {
-            $expense->update([
-                'status' => 'activo',
-                'cancelled_by' => null,
-                'cancellation_reason' => null,
-                'cancelled_at' => null,
-            ]);
-
-            $this->recalculateCashRegisterTotals($cashRegister);
-
-            CashRegisterAdjustment::create([
-                'cash_register_id' => $cashRegister->id,
-                'user_id' => Auth::id(),
-                'field_name' => 'Gasto habilitado',
-                'old_value' => "Cancelado | {$expense->description} | $" . number_format($expense->amount, 2),
-                'new_value' => "Activo",
-                'reason' => $request->restore_reason,
-            ]);
-
-            DB::commit();
-
-            return redirect()
-                ->route('cash_registers.show', $cashRegister)
-                ->with('success', 'Gasto habilitado correctamente y corte recalculado.');
-
-        } catch (\Exception $e) {
-            DB::rollBack();
-
-            return back()->with('error', 'No se pudo habilitar el gasto: ' . $e->getMessage());
-        }
+        return $request->expectsJson()
+            ? response()->json(['message' => $message])
+            : ($redirect ? redirect()->route('cash_registers.show', $redirect) : back())->with('success', $message);
     }
 }

@@ -48,6 +48,12 @@
         @endif
     </div>
 
+    @if($errors->any())
+        <div role="alert" class="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            {{ $errors->first() }}
+        </div>
+    @endif
+
     {{-- SI LA CAJA ESTÁ CERRADA --}}
     @if(!$activeRegister)
         <div class="bg-white p-4 sm:p-8 rounded-3xl shadow-sm border border-stone-200 max-w-xl mx-auto text-center mt-6 sm:mt-10 mb-6 sm:mb-10">
@@ -189,7 +195,7 @@
                 </h3>
 
                 <p class="text-xs text-amber-200 mt-1">
-                    Fondo + efectivo - gastos
+                    Fondo + cobros en efectivo − salidas
                 </p>
             </div>
         </div>
@@ -222,7 +228,7 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 xl:gap-8 mb-4 sm:mb-8">
             {{-- SECCIÓN: GASTOS DEL TURNO --}}
-            <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+            <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
                 <div class="bg-red-50 px-4 sm:px-6 py-3 sm:py-4 border-b border-red-100 flex items-center justify-between gap-3">
                     <div>
                         <h3 class="font-bold text-red-900 flex items-center gap-2">
@@ -243,7 +249,7 @@
                         </span>
                     </div>
                 </div>
-                <div class="max-h-[420px] overflow-y-auto overflow-x-hidden">
+                <div class="max-h-[420px] overflow-auto" tabindex="0" role="region" aria-label="Gastos del turno">
                     <table class="w-full text-left text-sm">
                         <thead class="bg-stone-50 border-b border-stone-200">
                             <tr class="text-xs text-stone-500 uppercase tracking-wider">
@@ -268,6 +274,9 @@
                                             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
                                             Registrado por: <span class="font-bold">{{ $expense->user->name ?? 'Usuario' }}</span>
                                         </div>
+                                        @if($expense->refundResolution)
+                                            <p class="mt-1 break-words text-xs text-stone-600">{{ $expense->refundResolution->refund->reason }}</p>
+                                        @endif
                                         
                                         {{-- NUEVO: Motivo de cancelación visible y elegante abajo --}}
                                         @if($expense->status === 'cancelado')
@@ -295,11 +304,13 @@
                                         -${{ number_format($expense->amount, 2) }}
                                     </td>
                                     <td class="px-4 py-3 text-center">
-                                        @if($expense->status === 'cancelado')
+                                        @if($expense->refund_resolution_exists)
+                                            <span class="text-xs font-bold text-stone-600">Salida por cancelación</span>
+                                        @elseif($expense->status === 'cancelado')
                                             <span class="px-3 py-1.5 rounded-full text-xs font-bold bg-red-100 text-red-700 border border-red-200">Cancelado</span>
                                         @else
                                             {{-- NUEVO: Botón "Cancelar" idéntico al de la tabla de ventas --}}
-                                            <button onclick="deleteExpenseSecure({{ $expense->id }})" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-bold hover:bg-red-100 border border-red-200 transition shadow-sm">
+                                            <button onclick="deleteExpenseSecure({{ $expense->id }}, {{ $expense->lifecycle_version }})" class="px-3 py-1.5 bg-red-50 text-red-600 rounded-lg text-xs font-bold hover:bg-red-100 border border-red-200 transition shadow-sm">
                                                 Cancelar
                                             </button>
                                         @endif
@@ -316,7 +327,7 @@
             </div>
 
             {{-- SECCION: VENTAS DEL TURNO --}}
-            <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+            <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
                 <div class="bg-green-50 px-4 sm:px-6 py-3 sm:py-4 border-b border-green-100 flex items-center justify-between gap-3">
                     <div>
                         <h3 class="font-bold text-green-900 flex items-center gap-2">
@@ -337,8 +348,8 @@
                         </span>
                     </div>
                 </div>
-                <div class="max-h-[520px] overflow-y-auto overflow-x-hidden">
-                    <table class="w-full text-left text-sm">
+                <div class="max-h-[520px] overflow-auto" tabindex="0" role="region" aria-label="Tickets del turno">
+                    <table class="w-full min-w-[510px] text-left text-sm">
                         <thead class="bg-white text-stone-500 uppercase text-xs sticky top-0 z-10 shadow-sm">
                             <tr>
                                 <th class="px-4 py-3">Hora/Cajero</th>
@@ -351,13 +362,13 @@
                             @forelse($orders as $order)
                                 <tr class="hover:bg-stone-50 {{ $order->status === 'cancelado' ? 'bg-red-50/50 opacity-75' : '' }}">
                                     <td class="px-4 py-3">
-                                        <span class="block font-bold {{ $order->status === 'cancelado' ? 'line-through text-red-500' : 'text-stone-800' }}">#{{ $order->id }} - {{ $order->created_at->format('h:i A') }}</span>
+                                        <span class="block font-bold {{ $order->status === 'cancelado' ? 'line-through text-red-500' : 'text-stone-800' }}">#{{ $order->id }} - {{ $order->created_at?->format('h:i A') }}</span>
                                         <span class="block text-xs text-stone-400">Cobró: {{ $order->user->name ?? 'N/A' }}</span>
                                     </td>
                                     <td class="px-4 py-3">
                                         <ul class="list-disc list-inside text-xs space-y-1 mb-1">
                                             @foreach($order->items as $item)
-                                                <li>{{ $item->quantity }}x {{ $item->product->name ?? 'Producto borrado' }}</li>
+                                                <li>{{ $item->quantity }}x {{ $item->product_name ?? $item->product->name ?? 'Producto histórico' }}</li>
                                             @endforeach
                                         </ul>
                                         @if($order->status === 'cancelado')
@@ -383,7 +394,7 @@
                                                         </span>
                                                     @elseif($order->cancellation_action === 'merma')
                                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-[10px] font-bold bg-orange-100 text-orange-700 border border-orange-200">
-                                                            Insumos registrados como merma
+                                                            Merma registrada
                                                         </span>
                                                     @else
                                                         <span class="inline-flex items-center px-2 py-1 rounded-full text-[10px] font-bold bg-stone-100 text-stone-600 border border-stone-200">
@@ -393,6 +404,7 @@
                                                 </div>
                                             </div>
                                         @endif
+                                        @include('cash_registers.order-history')
                                     </td>
                                     <td class="px-4 py-3 text-right">
                                         <span class="block font-bold text-stone-800">
@@ -405,8 +417,8 @@
 
                                         @if($order->payment_method === 'efectivo')
                                             <div class="text-[10px] text-stone-400 mt-1 leading-tight">
-                                                Recibido: ${{ number_format($order->cash_received ?? $order->total, 2) }}<br>
-                                                Cambio: ${{ number_format($order->cash_change ?? 0, 2) }}
+                                                Recibido: {{ $order->cash_received === null ? 'Sin registro' : '$'.number_format($order->cash_received, 2) }}<br>
+                                                Cambio: {{ $order->cash_change === null ? 'Sin registro' : '$'.number_format($order->cash_change, 2) }}
                                             </div>
                                         @endif
                                     </td>
@@ -419,10 +431,7 @@
                                             </a>
 
                                             @if($order->status === 'completado')
-                                                <button onclick="openCancelModal({{ $order->id }})"
-                                                        class="text-xs bg-red-50 text-red-600 hover:bg-red-600 hover:text-white font-bold py-1 px-3 rounded transition border border-red-200 hover:border-red-600">
-                                                    Cancelar
-                                                </button>
+                                                @include('cash_registers.cancel-ticket-button', ['cancelRoute' => route('cash_registers.cancel_order', $order), 'canReturn' => $order->hasInventoryHistory()])
                                             @else
                                                 <span class="text-xs font-bold text-red-500">
                                                     CANCELADO ❌
@@ -449,6 +458,7 @@
                 </div>
                 <form action="{{ route('cash_registers.expense') }}" method="POST" class="p-4 sm:p-5">
                     @csrf
+                    <input type="hidden" name="cash_register_id" value="{{ $activeRegister->id }}">
                     <div class="mb-4">
                         <label class="block text-sm font-bold text-stone-700 mb-1">Descripción</label>
                         <input type="text" name="description" required class="w-full border-stone-300 rounded-lg focus:ring-amber-500">
@@ -478,9 +488,9 @@
                 </div>
                 <form action="{{ route('cash_registers.close') }}" method="POST" class="p-4 sm:p-5">
                     @csrf
-                    <input type="hidden" name="expected_amount" value="{{ $stats['expected_cash'] }}">
+                    <input type="hidden" name="cash_register_id" value="{{ $activeRegister->id }}">
                     <div class="bg-stone-100 p-4 rounded-lg text-center mb-6">
-                        <p class="text-sm text-stone-500 mb-1">El sistema indica que debe haber:</p>
+                        <p class="text-sm text-stone-500 mb-1">Efectivo esperado al abrir este formulario</p>
                         <p class="text-2xl sm:text-3xl font-black text-stone-800">${{ number_format($stats['expected_cash'], 2) }}</p>
                     </div>
                     <div class="mb-4">
@@ -578,7 +588,7 @@
             </div>
         </form>
 
-        <div class="overflow-x-auto lg:overflow-x-hidden">
+        <div class="overflow-x-auto">
             <table class="w-full lg:min-w-0 min-w-[760px] text-left text-sm text-stone-600">
                 <thead class="bg-white text-stone-500 uppercase text-xs border-b border-stone-200">
                     <tr>
@@ -700,70 +710,44 @@
         @endif
     </div>
 
-    {{-- MODAL CANCELAR TICKET --}}
-        <div id="modal-cancel-order" class="fixed inset-0 bg-stone-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-            <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto border-2 border-red-500">
-                <div class="p-5 border-b border-red-100 flex justify-between items-center bg-red-50">
-                    <h3 class="font-bold text-lg text-red-900 flex items-center gap-2"><span>⚠️</span> Cancelar Ticket #<span id="cancel-order-id-display"></span></h3>
-                    <button onclick="document.getElementById('modal-cancel-order').classList.add('hidden')" class="text-stone-400 hover:text-red-500">✖</button>
-                </div>
-                <form id="cancel-order-form" method="POST" class="p-4 sm:p-5">
-                    @csrf
-                    <p class="text-sm text-stone-600 mb-4 bg-stone-50 p-3 rounded-lg border border-stone-200">
-                        Al cancelar este ticket, <strong>la venta dejará de contar en la caja</strong>. Selecciona si los insumos regresarán al inventario o si quedarán registrados como merma:
-                    </p>
+    @if($unassigned && $unassigned->total() > 0)
+        <section class="rounded-2xl border border-amber-200 bg-white p-4" aria-labelledby="unassigned-title">
+            <h2 id="unassigned-title" class="font-bold text-amber-900">Tickets sin turno verificable</h2>
+            <p class="mt-1 text-sm text-stone-600">Estos tickets se pueden consultar. Su importe queda fuera de los cortes.</p>
+            <ul class="divide-y divide-stone-100">
+                @foreach($unassigned as $order)
+                    <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                        <div class="min-w-0">
+                            <p class="text-sm font-bold">Ticket #{{ $order->id }} · ${{ number_format($order->total, 2) }}</p>
+                            <p class="text-xs text-stone-600">{{ $order->created_at?->format('d/m/Y H:i') }} · {{ ucfirst($order->status) }}</p>
+                            @include('cash_registers.order-history')
+                        </div>
+                        <div class="flex flex-wrap gap-2 text-sm font-bold">
+                            <a class="rounded-lg bg-amber-50 px-3 py-2 text-amber-800" href="{{ route('pos.ticket', $order) }}?reprint=1">Consultar</a>
+                            @if($order->status === 'completado')
+                                @if($order->payment_method === 'puntos')
+                                    @include('cash_registers.cancel-ticket-button', ['cancelRoute' => route('cash_registers.cancel_order', $order), 'canReturn' => false, 'buttonLabel' => 'Cancelar como merma'])
+                                @else
+                                    <p class="text-xs font-bold text-stone-600">El turno de origen requiere revisión.</p>
+                                @endif
+                            @endif
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+            {{ $unassigned->links() }}
+        </section>
+    @endif
 
-                    {{-- Opciones de Decisión (Devolver o Mermar) --}}
-                    <div class="mb-5 space-y-3">
-                        <label class="flex items-start gap-3 cursor-pointer p-3 border border-stone-200 rounded-xl hover:bg-stone-50 transition">
-                            <div class="flex items-center h-5 mt-0.5">
-                                <input type="radio" name="action_type" value="devolver" required class="w-5 h-5 text-amber-600 focus:ring-amber-500 cursor-pointer">
-                            </div>
-                            <div>
-                                <span class="block font-bold text-stone-800 text-sm">Error de Cobro (Devolver)</span>
-                                <span class="block text-xs text-stone-500 mt-0.5">La bebida no se preparó. Los insumos regresarán al inventario.</span>
-                            </div>
-                        </label>
+    @include('cash_registers.cancel-ticket-dialog', ['payoutRegister' => $activeRegister])
 
-                        <label class="flex items-start gap-3 cursor-pointer p-3 border border-stone-200 rounded-xl hover:bg-red-50 transition">
-                            <div class="flex items-center h-5 mt-0.5">
-                                <input type="radio" name="action_type" value="merma" required class="w-5 h-5 text-red-600 focus:ring-red-500 cursor-pointer">
-                            </div>
-                            <div>
-                                <span class="block font-bold text-red-800 text-sm">Bebida Desperdiciada (Merma)</span>
-                                <span class="block text-xs text-red-600 mt-0.5">El café se preparó. No regresa al stock y se anota como merma en la bitácora.</span>
-                            </div>
-                        </label>
-                    </div>
-
-                    <div class="mb-6">
-                        <label class="block text-sm font-bold text-stone-700 mb-2">Motivo de cancelación (Obligatorio)</label>
-                        <textarea name="cancellation_reason" rows="2" required placeholder="Ej: Se cobró mal / El cliente no quiso esperar" class="w-full border-stone-300 rounded-lg focus:ring-red-500 focus:border-red-500"></textarea>
-                    </div>
-
-                    <div class="flex gap-3">
-                        <button type="button" onclick="document.getElementById('modal-cancel-order').classList.add('hidden')" class="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold py-3 rounded-xl transition">Volver</button>
-                        <button type="submit" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-bold py-3 rounded-xl shadow-md transition">Confirmar Anulación</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-
-        <script>
-            function openCancelModal(orderId) {
-                document.getElementById('cancel-order-id-display').innerText = orderId;
-                // Le indicamos al formulario a qué ruta (con qué ID) debe mandar los datos
-                document.getElementById('cancel-order-form').action = `/caja/venta/${orderId}/cancelar`;
-                document.getElementById('modal-cancel-order').classList.remove('hidden');
-            }
-        </script>
         
         <script>
-            function deleteExpenseSecure(expenseId) {
+            function deleteExpenseSecure(expenseId, version) {
                 Swal.fire({
                     title: '🔐 Anular Gasto',
                     html: `
-                        <p class="text-sm text-stone-500 mb-4">Ingresa tu contraseña de Administrador y el motivo para anular este gasto de la caja.</p>
+                        <p class="text-sm text-stone-500 mb-4">Ingresa tu contraseña y el motivo para anular este gasto de la caja.</p>
                         <input type="password" id="swal-password" class="w-full border-stone-300 rounded-lg mb-3 focus:border-red-500 focus:ring-red-200" placeholder="Contraseña de autorización...">
                         <textarea id="swal-reason" rows="2" class="w-full border-stone-300 rounded-lg focus:border-red-500 focus:ring-red-200" placeholder="Motivo de la anulación..."></textarea>
                     `,
@@ -789,12 +773,20 @@
 
                         const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
                         
-                        form.innerHTML = `
-                            <input type="hidden" name="_token" value="${csrfToken}">
-                            <input type="hidden" name="_method" value="DELETE">
-                            <input type="hidden" name="admin_password" value="${result.value.password}">
-                            <input type="hidden" name="cancellation_reason" value="${result.value.reason}">
-                        `;
+                        const fields = {
+                            _token: csrfToken,
+                            _method: 'DELETE',
+                            version,
+                            admin_password: result.value.password,
+                            cancellation_reason: result.value.reason,
+                        };
+                        for (const [name, value] of Object.entries(fields)) {
+                            const input = document.createElement('input');
+                            input.type = 'hidden';
+                            input.name = name;
+                            input.value = value;
+                            form.appendChild(input);
+                        }
 
                         document.body.appendChild(form);
                         form.submit();

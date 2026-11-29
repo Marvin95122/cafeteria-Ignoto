@@ -105,6 +105,10 @@
                            value="{{ old('current_quantity', $ingredient->current_quantity) }}"
                            class="w-full rounded-xl border-stone-200 bg-stone-50 focus:ring-amber-500 focus:border-amber-500 py-2.5 sm:py-3 px-3 sm:px-4 text-sm sm:text-base transition"
                            required>
+                    @if($ingredient->current_quantity >= 0)
+                        <input type="hidden" name="quantity_before" value="{{ old('quantity_before', $ingredient->current_quantity) }}">
+                        <input type="hidden" name="unit_before" value="{{ old('unit_before', $ingredient->unit) }}">
+                    @endif
 
                     <p class="text-xs text-stone-400 mt-1 leading-snug">
                         Esta cantidad actualizará el stock disponible del insumo.

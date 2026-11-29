@@ -66,7 +66,7 @@
     @endif
 
     {{-- ESTADO DEL CORTE --}}
-    <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+    <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
         <div class="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
             <div class="flex items-center gap-4">
                 <div class="w-14 h-14 rounded-2xl {{ $cashRegister->status === 'abierta' ? 'bg-green-100 text-green-700' : 'bg-stone-100 text-stone-700' }} flex items-center justify-center text-2xl">
@@ -216,10 +216,30 @@
         </p>
     </div>
 
+    @if(($cashRegister->closing_snapshot['source'] ?? null) === 'cierre')
+        @php($closing = $cashRegister->closing_snapshot)
+        <details class="rounded-2xl border border-stone-200 bg-white p-4 text-sm text-stone-700">
+            <summary class="cursor-pointer font-bold">
+                Registro original del cierre
+            </summary>
+            <dl class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                @foreach(['opening_amount' => 'Fondo', 'expected_amount' => 'Esperado', 'actual_amount' => 'Contado', 'difference_amount' => 'Diferencia'] as $field => $label)
+                    <div>
+                        <dt>{{ $label }}</dt>
+                        <dd class="font-bold">{{ $closing[$field] === null ? 'Sin registro' : '$'.number_format($closing[$field], 2) }}</dd>
+                    </div>
+                @endforeach
+            </dl>
+            @if(filled($closing['notes']))
+                <p class="mt-2 break-words">{{ $closing['notes'] }}</p>
+            @endif
+        </details>
+    @endif
+
     <div class="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
 
         {{-- GASTOS DEL CORTE --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+        <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
             <div class="bg-red-50 px-4 sm:px-6 py-3 sm:py-4 border-b border-red-100 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="font-bold text-red-900 flex items-center gap-2">
@@ -236,8 +256,8 @@
                 </span>
             </div>
 
-            <div class="max-h-[560px] overflow-y-auto overflow-x-hidden custom-scrollbar">
-                <table class="w-full text-left text-sm">
+            <div class="max-h-[560px] overflow-auto custom-scrollbar" tabindex="0" role="region" aria-label="Gastos del corte">
+                <table class="w-full min-w-[440px] text-left text-sm">
                     <thead class="bg-white text-stone-500 uppercase text-xs sticky top-0 z-10 shadow-sm">
                         <tr>
                             <th class="px-4 py-3">Hora</th>
@@ -265,6 +285,9 @@
                                     <p class="text-xs text-stone-400">
                                         Registrado por {{ $expense->user->name ?? 'Usuario' }}
                                     </p>
+                                    @if($expense->refundResolution)
+                                        <p class="mt-1 break-words text-xs text-stone-600">{{ $expense->refundResolution->refund->reason }}</p>
+                                    @endif
 
                                     @if($expense->status === 'cancelado')
                                         <div class="mt-2 text-xs text-red-700 bg-red-100 p-2 rounded border border-red-200">
@@ -300,7 +323,9 @@
 
                                 @if(auth()->user()->role === 'admin')
                                     <td class="px-4 py-3 text-center">
-                                        @if($expense->status === 'activo')
+                                        @if($expense->refund_resolution_exists)
+                                            <span class="text-xs font-bold text-stone-600">Salida por cancelación</span>
+                                        @elseif($expense->status === 'activo')
                                             <form method="POST"
                                                 action="{{ route('cash_registers.cut.cancel_expense', [$cashRegister, $expense]) }}"
                                                 class="inline-block">
@@ -308,6 +333,7 @@
                                                 @method('DELETE')
 
                                                 <input type="hidden" name="admin_password">
+                                                <input type="hidden" name="version" value="{{ $expense->lifecycle_version }}">
                                                 <input type="hidden" name="cancellation_reason">
 
                                                 <button type="button"
@@ -324,6 +350,7 @@
                                                 @method('PATCH')
 
                                                 <input type="hidden" name="admin_password">
+                                                <input type="hidden" name="version" value="{{ $expense->lifecycle_version }}">
                                                 <input type="hidden" name="restore_reason">
 
                                                 <button type="button"
@@ -349,7 +376,7 @@
         </div>
 
         {{-- VENTAS DEL CORTE --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+        <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
             <div class="bg-green-50 px-4 sm:px-6 py-3 sm:py-4 border-b border-green-100 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="font-bold text-green-900 flex items-center gap-2">
@@ -366,8 +393,8 @@
                 </span>
             </div>
 
-            <div class="max-h-[560px] overflow-y-auto overflow-x-hidden custom-scrollbar">
-                <table class="w-full text-left text-sm">
+            <div class="max-h-[560px] overflow-auto custom-scrollbar" tabindex="0" role="region" aria-label="Tickets del corte">
+                <table class="w-full min-w-[510px] text-left text-sm">
                     <thead class="bg-white text-stone-500 uppercase text-xs sticky top-0 z-10 shadow-sm">
                         <tr>
                             <th class="px-4 py-3">Ticket</th>
@@ -386,7 +413,7 @@
                                     </p>
 
                                     <p class="text-xs text-stone-400">
-                                        {{ $order->created_at->format('h:i A') }}
+                                        {{ $order->created_at?->format('h:i A') }}
                                     </p>
 
                                     <p class="text-xs text-stone-400">
@@ -405,7 +432,7 @@
                                         @foreach($order->items as $item)
                                             <li>
                                                 {{ $item->quantity }}x
-                                                {{ $item->product->name ?? 'Producto borrado' }}
+                                                {{ $item->product_name ?? $item->product->name ?? 'Producto histórico' }}
                                             </li>
                                         @endforeach
                                     </ul>
@@ -440,6 +467,7 @@
                                             @endif
                                         </div>
                                     @endif
+                                    @include('cash_registers.order-history')
                                 </td>
 
                                 <td class="px-4 py-3 text-right">
@@ -453,8 +481,8 @@
 
                                     @if($order->payment_method === 'efectivo')
                                         <div class="text-[10px] text-stone-400 mt-1 leading-tight">
-                                            Recibido: ${{ number_format($order->cash_received ?? $order->total, 2) }}<br>
-                                            Cambio: ${{ number_format($order->cash_change ?? 0, 2) }}
+                                            Recibido: {{ $order->cash_received === null ? 'Sin registro' : '$'.number_format($order->cash_received, 2) }}<br>
+                                            Cambio: {{ $order->cash_change === null ? 'Sin registro' : '$'.number_format($order->cash_change, 2) }}
                                         </div>
                                     @endif
                                 </td>
@@ -469,28 +497,20 @@
                                     @if(auth()->user()->role === 'admin')
                                         <div class="mt-2">
                                             @if($order->status === 'completado')
-                                                <form method="POST"
-                                                    action="{{ route('cash_registers.cut.cancel_order', [$cashRegister, $order]) }}"
-                                                    class="inline-block">
-                                                    @csrf
-
-                                                    <input type="hidden" name="admin_password">
-                                                    <input type="hidden" name="cancellation_reason">
-                                                    <input type="hidden" name="action_type">
-
-                                                    <button type="button"
-                                                            onclick="confirmCancelOrderFromCut(this.form)"
-                                                            class="px-3 py-1.5 rounded-lg bg-red-50 text-red-700 text-xs font-bold border border-red-200 hover:bg-red-100 transition">
-                                                        Cancelar
-                                                    </button>
-                                                </form>
-                                            @else
+                                                @include('cash_registers.cancel-ticket-button', ['cancelRoute' => route('cash_registers.cut.cancel_order', [$cashRegister, $order]), 'canReturn' => $order->hasInventoryHistory()])
+                                            @elseif($order->has_confirmed_refund)
+                                                <p class="text-xs font-bold text-amber-800">Devolución de dinero registrada</p>
+                                            @elseif($order->has_pending_refund)
+                                                <p class="text-xs font-bold text-amber-800">La cancelación anterior requiere revisión</p>
+                                            @elseif($order->lifecycle_version > 0)
                                                 <form method="POST"
                                                     action="{{ route('cash_registers.cut.restore_order', [$cashRegister, $order]) }}"
+                                                    data-inventory-action="{{ $order->latestStateChange?->inventory_action }}"
                                                     class="inline-block">
                                                     @csrf
                                                     @method('PATCH')
 
+                                                    <input type="hidden" name="version" value="{{ $order->lifecycle_version }}">
                                                     <input type="hidden" name="admin_password">
                                                     <input type="hidden" name="restore_reason">
 
@@ -500,6 +520,8 @@
                                                         Habilitar
                                                     </button>
                                                 </form>
+                                            @else
+                                                <p class="text-xs font-bold text-amber-800">Cancelación histórica pendiente de revisión</p>
                                             @endif
                                         </div>
                                     @endif
@@ -532,7 +554,7 @@
 
     {{-- CORRECCIONES ADMINISTRATIVAS --}}
     @if(auth()->user()->role === 'admin')
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+        <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
             <div class="bg-blue-50 px-4 sm:px-6 py-3 sm:py-4 border-b border-blue-100">
                 <h3 class="font-black text-blue-900 flex items-center gap-2">
                     🛠️ Corrección administrativa
@@ -640,7 +662,7 @@
         </div>
 
         {{-- HISTORIAL DE AUDITORÍA --}}
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
+        <div class="min-w-0 bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
             <div class="bg-stone-900 px-4 sm:px-6 py-3 sm:py-4 border-b border-stone-800 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="font-black text-white flex items-center gap-2">
@@ -657,7 +679,7 @@
                 </span>
             </div>
 
-            <div class="overflow-x-auto lg:overflow-x-hidden">
+            <div class="overflow-x-auto">
                 <table class="w-full lg:min-w-0 min-w-[720px] text-left text-sm">
                     <thead class="bg-stone-50 border-b border-stone-200">
                         <tr class="text-xs text-stone-500 uppercase tracking-wider">
@@ -717,7 +739,7 @@
 <script>
     function validateAdminCorrectionForm(event) {
         const form = event.target;
-        const password = form.querySelector('input[name="admin_password"]').value.trim();
+        const password = form.querySelector('input[name="admin_password"]').value;
         const reason = form.querySelector('textarea[name="adjustment_reason"]').value.trim();
 
         if (!password) {
@@ -788,7 +810,7 @@
             cancelButtonText: 'Volver',
             confirmButtonColor: '#dc2626',
             preConfirm: () => {
-                const password = document.getElementById('admin-password').value.trim();
+                const password = document.getElementById('admin-password').value;
                 const reason = document.getElementById('admin-reason').value.trim();
 
                 if (!password) {
@@ -829,7 +851,7 @@
             cancelButtonText: 'Volver',
             confirmButtonColor: '#16a34a',
             preConfirm: () => {
-                const password = document.getElementById('admin-password').value.trim();
+                const password = document.getElementById('admin-password').value;
                 const reason = document.getElementById('admin-reason').value.trim();
 
                 if (!password) {
@@ -852,68 +874,15 @@
         });
     }
 
-    function confirmCancelOrderFromCut(form) {
-        Swal.fire({
-            title: 'Cancelar ticket',
-            html: `
-                <p class="text-sm text-stone-500 mb-3">
-                    La venta dejará de contar en el corte anterior. Selecciona qué pasará con los insumos.
-                </p>
-
-                <select id="admin-action-type" class="swal2-select">
-                    <option value="">Selecciona una acción</option>
-                    <option value="devolver">Devolver insumos al inventario</option>
-                    <option value="merma">Registrar como merma</option>
-                </select>
-
-                <input type="password" id="admin-password" class="swal2-input" placeholder="Contraseña de administrador">
-
-                <textarea id="admin-reason" class="swal2-textarea" placeholder="Motivo de la cancelación"></textarea>
-            `,
-            icon: 'warning',
-            showCancelButton: true,
-            confirmButtonText: 'Cancelar ticket',
-            cancelButtonText: 'Volver',
-            confirmButtonColor: '#dc2626',
-            preConfirm: () => {
-                const actionType = document.getElementById('admin-action-type').value;
-                const password = document.getElementById('admin-password').value.trim();
-                const reason = document.getElementById('admin-reason').value.trim();
-
-                if (!actionType) {
-                    Swal.showValidationMessage('Debes seleccionar si los insumos se devuelven o se registran como merma.');
-                    return false;
-                }
-
-                if (!password) {
-                    Swal.showValidationMessage('Debes escribir tu contraseña de administrador.');
-                    return false;
-                }
-
-                if (!reason || reason.length < 5) {
-                    Swal.showValidationMessage('Debes escribir un motivo válido.');
-                    return false;
-                }
-
-                return { actionType, password, reason };
-            }
-        }).then((result) => {
-            if (result.isConfirmed) {
-                form.querySelector('input[name="admin_password"]').value = result.value.password;
-                form.querySelector('input[name="cancellation_reason"]').value = result.value.reason;
-                form.querySelector('input[name="action_type"]').value = result.value.actionType;
-
-                form.submit();
-            }
-        });
-    }
-
     function confirmRestoreOrderFromCut(form) {
+        const stockNote = form.dataset.inventoryAction === 'merma'
+            ? 'Se conservará el consumo de inventario de la venta.'
+            : 'Se descontarán los insumos que volvieron al inventario.';
         Swal.fire({
             title: 'Habilitar ticket',
             html: `
                 <p class="text-sm text-stone-500 mb-3">
-                    Esta acción hará que el ticket vuelva a contar en el corte anterior.
+                    ${stockNote} Se aplicarán los puntos VIP que correspondan al ticket.
                 </p>
 
                 <input type="password" id="admin-password" class="swal2-input" placeholder="Contraseña de administrador">
@@ -926,7 +895,7 @@
             cancelButtonText: 'Volver',
             confirmButtonColor: '#16a34a',
             preConfirm: () => {
-                const password = document.getElementById('admin-password').value.trim();
+                const password = document.getElementById('admin-password').value;
                 const reason = document.getElementById('admin-reason').value.trim();
 
                 if (!password) {
@@ -974,4 +943,5 @@
     }
 </style>
 
+@include('cash_registers.cancel-ticket-dialog')
 @endsection

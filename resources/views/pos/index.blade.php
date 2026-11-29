@@ -40,19 +40,19 @@
         
         {{-- FILTROS COMPACTOS DEL POS --}}
         <div class="bg-white rounded-2xl shadow-sm border border-stone-100 px-3 py-2.5 mb-3 flex-none overflow-hidden">
-            <div class="flex items-center gap-2 min-w-0">
+            <div class="flex flex-col gap-2 min-w-0 sm:flex-row sm:items-center">
 
                 {{-- CATEGORÍAS --}}
                 <div class="flex-1 min-w-0 overflow-x-auto scrollbar-hide" id="category-filters">
-                    <div class="flex items-center gap-2 w-max pb-0.5">
+                    <div class="flex items-center gap-1.5 sm:gap-2 w-max pb-0.5">
                         <button onclick="filterByCategory('all', event)"
-                                class="cat-btn active-cat px-4 py-2 bg-amber-800 text-white text-sm font-bold rounded-full shadow-sm whitespace-nowrap transition">
+                                class="cat-btn active-cat px-3 sm:px-4 py-2 bg-amber-800 text-white text-sm font-bold rounded-full shadow-sm whitespace-nowrap transition">
                             Todos
                         </button>
 
                         @foreach($categories as $category)
                             <button onclick="filterByCategory({{ $category->id }}, event)"
-                                    class="cat-btn px-4 py-2 bg-white text-stone-600 hover:bg-amber-50 text-sm font-bold rounded-full border border-stone-200 shadow-sm whitespace-nowrap transition">
+                                    class="cat-btn px-3 sm:px-4 py-2 bg-white text-stone-600 hover:bg-amber-50 text-sm font-bold rounded-full border border-stone-200 shadow-sm whitespace-nowrap transition">
                                 {{ $category->name }}
                             </button>
                         @endforeach
@@ -60,7 +60,7 @@
                 </div>
 
                 {{-- BUSCADOR --}}
-                <div class="relative w-[230px] 2xl:w-[280px] shrink-0">
+                <div class="relative w-full sm:w-[230px] 2xl:w-[280px] shrink-0">
                     <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-stone-400">
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -495,6 +495,8 @@
                 </span>
             </div>
 
+            <p id="modal-stock-feedback" role="status" class="hidden text-sm font-medium text-red-700 mb-3"></p>
+
             <div class="grid grid-cols-2 gap-3">
                 <button onclick="closeProductModal()"
                         class="py-3 text-stone-600 font-black rounded-2xl hover:bg-stone-100 border border-stone-200 transition">
@@ -503,7 +505,7 @@
 
                 <button onclick="addToCartFromModal()"
                         id="btn-add-modal"
-                        class="py-3 bg-amber-800 text-white font-black rounded-2xl hover:bg-amber-900 transition shadow-md flex items-center justify-center gap-2">
+                        class="py-3 bg-amber-800 text-white font-black rounded-2xl hover:bg-amber-900 transition shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                     <span>🛒</span>
                     <span>Agregar</span>
                 </button>
@@ -513,21 +515,30 @@
 </div>
 
 <script>
-    const productsDB = {!! json_encode($products->map(function($p) {
-        $arr = $p->toArray(); $arr['calculated_stock'] = $p->calculated_stock; return $arr;
-    })) !!};
-    const ingredientsDB = {!! isset($ingredients) ? json_encode($ingredients) : '[]' !!};
-
-    let customersDB = {!! isset($customers) ? json_encode($customers) : '[]' !!};
+    const productsDB = @js($products);
+    const ingredientsDB = @js($ingredients);
+    const pointValueInCents = @js($pointValueInCents);
+    const customersDB = @js($customers);
     const canCreateVipCustomer = @json(Auth::user()->role !== 'empleado');
     let currentSelectedCustomer = null;
-    
-    let cart = []; 
-    let currentSelectedProduct = null; 
-    let editingCartItemId = null; 
-    let currentPaymentMethod = 'efectivo'; 
+
+    let cart = [];
+    let nextCartItemId = 1;
+    let currentSelectedProduct = null;
+    let editingCartItemId = null;
+    let currentPaymentMethod = 'efectivo';
     let globalCartTotal = 0;
     let currentCategoryFilter = 'all';
+    let checkoutInProgress = false;
+
+    function hundredths(value) {
+        const match = String(value ?? '').match(/^(?=[0-9.])([0-9]{0,8})(?:\.([0-9]{1,2}))?$/);
+        return match ? Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0')) : null;
+    }
+
+    function formatPrice(cents) {
+        return (cents / 100).toFixed(2);
+    }
 
     function openMobileTicket() {
         const panel = document.getElementById('pos-ticket-panel');
@@ -553,47 +564,52 @@
         overlay.classList.add('hidden');
     }
 
-    // --- Calculadora de Stock Compartido ---
-    function getAvailableStock(product, ignoreCartItemId = null) {
-        if (!product.use_dynamic_stock) {
-            let inCart = cart.filter(item => item.product.id === product.id && item.cartItemId !== ignoreCartItemId)
-                             .reduce((sum, item) => sum + item.quantity, 0);
-            return Math.max(0, product.stock - inCart);
+    function ingredientRequirements(product, extraIds) {
+        if (product.use_dynamic_stock && !product.ingredients.length) return null;
+
+        const recipes = product.use_dynamic_stock ? [product.ingredients] : [];
+        for (const id of extraIds) {
+            const matches = product.extras.filter(extra => extra.id === id && extra.active && extra.pivot.active);
+            if (matches.length !== 1) return null;
+            recipes.push(matches[0].ingredients);
         }
 
-        let usedIngredients = {};
-        cart.forEach(item => {
-            if (ignoreCartItemId && item.cartItemId === ignoreCartItemId) return;
-            if (item.product.use_dynamic_stock && item.product.ingredients) {
-                item.product.ingredients.forEach(ing => {
-                    usedIngredients[ing.id] = (usedIngredients[ing.id] || 0) + (parseFloat(ing.pivot.quantity) * item.quantity);
-                });
-            }
-            if (item.extras) {
-                item.extras.forEach(cartExtra => {
-                    let fullExtra = item.product.extras.find(e => e.id == cartExtra.id);
-                    if (fullExtra && fullExtra.ingredients) {
-                        fullExtra.ingredients.forEach(ing => {
-                            usedIngredients[ing.id] = (usedIngredients[ing.id] || 0) + (parseFloat(ing.pivot.quantity) * item.quantity);
-                        });
-                    }
-                });
-            }
-        });
+        const requirements = new Map();
+        for (const recipe of recipes) {
+            const seen = new Set();
+            for (const ingredient of recipe) {
+                const amount = hundredths(ingredient.pivot.quantity);
+                if (!amount || ingredientsDB[ingredient.id] == null || seen.has(ingredient.id)) return null;
 
-        let maxPossible = Infinity;
-        if (product.ingredients && product.ingredients.length > 0) {
-            product.ingredients.forEach(ing => {
-                let dbIng = ingredientsDB.find(i => i.id === ing.id);
-                if (dbIng) {
-                    let available = parseFloat(dbIng.current_quantity) - (usedIngredients[ing.id] || 0);
-                    let needed = parseFloat(ing.pivot.quantity);
-                    let possible = Math.floor(available / needed);
-                    if (possible < maxPossible) maxPossible = possible;
-                }
-            });
-        } else { maxPossible = 0; }
-        return maxPossible === Infinity ? 0 : Math.max(0, maxPossible);
+                seen.add(ingredient.id);
+                requirements.set(ingredient.id, (requirements.get(ingredient.id) || 0) + amount);
+            }
+        }
+
+        return requirements;
+    }
+
+    function getAvailableStock(product, ignoreCartItemId = null, extraIds = []) {
+        const required = ingredientRequirements(product, extraIds);
+        if (required === null) return 0;
+
+        let remainingUnits = product.use_dynamic_stock ? 2147483647 : Number(product.stock);
+        const used = new Map();
+        for (const item of cart) {
+            if (item.cartItemId === ignoreCartItemId) continue;
+            if (!product.use_dynamic_stock && item.product.id === product.id) remainingUnits -= item.quantity;
+
+            for (const [id, amount] of item.requirements) {
+                used.set(id, (used.get(id) || 0) + amount * item.quantity);
+            }
+        }
+
+        for (const [id, amount] of required) {
+            const available = ingredientsDB[id] - (used.get(id) || 0);
+            remainingUnits = Math.min(remainingUnits, Math.floor(available / amount));
+        }
+
+        return Math.max(0, remainingUnits);
     }
 
     function updateGridStock() {
@@ -660,7 +676,7 @@
         let available = getAvailableStock(currentSelectedProduct, editingCartItemId);
 
         if (available <= 0 && !editItemId) {
-            Swal.fire('Agotado', 'No hay suficientes ingredientes para preparar esto.', 'error');
+            Swal.fire('Agotado', 'No hay existencias disponibles para este producto.', 'error');
             return;
         }
 
@@ -668,7 +684,7 @@
             currentSelectedProduct.name + (editItemId ? ' (Editando)' : '');
 
         document.getElementById('modal-product-price').innerText =
-            `$${parseFloat(currentSelectedProduct.price).toFixed(2)}`;
+            `$${formatPrice(hundredths(currentSelectedProduct.price))}`;
 
         document.getElementById('modal-quantity').innerText = '1';
 
@@ -697,7 +713,7 @@
         extrasList.innerHTML = '';
 
         const activeExtras = currentSelectedProduct.extras
-            ? currentSelectedProduct.extras.filter(e => e.pivot.active == 1)
+            ? currentSelectedProduct.extras.filter(extra => extra.active && extra.pivot.active)
             : [];
 
         if (activeExtras.length > 0) {
@@ -705,7 +721,7 @@
             noExtrasBox.classList.add('hidden');
 
             activeExtras.forEach(extra => {
-                const price = parseFloat(extra.pivot.price);
+                const price = hundredths(extra.pivot.price);
 
                 const html = `
                     <label class="flex items-center justify-between gap-3 p-3 border border-stone-200 rounded-2xl cursor-pointer hover:bg-amber-50 hover:border-amber-200 transition extra-option">
@@ -713,13 +729,11 @@
                             <input type="checkbox"
                                 class="extra-checkbox w-5 h-5 text-amber-700 rounded border-stone-300 focus:ring-amber-500 shrink-0"
                                 value="${extra.id}"
-                                data-name="${extra.name}"
-                                data-price="${price}"
                                 onchange="updateModalSubtotal()">
 
                             <div class="min-w-0">
                                 <span class="font-bold text-stone-800 text-sm block truncate">
-                                    ${extra.name}
+                                    ${escapeHtml(extra.name)}
                                 </span>
                                 <span class="text-xs text-stone-400">
                                     Extra opcional
@@ -728,7 +742,7 @@
                         </div>
 
                         <span class="font-black text-amber-700 text-sm whitespace-nowrap">
-                            +$${price.toFixed(2)}
+                            +$${formatPrice(price)}
                         </span>
                     </label>
                 `;
@@ -766,39 +780,42 @@
         }, 10);
     }
 
+    function selectedModalExtras() {
+        return Array.from(document.querySelectorAll('.extra-checkbox:checked'), checkbox =>
+            currentSelectedProduct.extras.find(extra => extra.id === Number(checkbox.value))
+        );
+    }
+
     function updateModalSubtotal() {
         if (!currentSelectedProduct) return;
 
-        const quantity = parseInt(document.getElementById('modal-quantity').innerText) || 1;
-        const basePrice = parseFloat(currentSelectedProduct.price) || 0;
+        const quantity = Number(document.getElementById('modal-quantity').innerText);
+        const basePrice = hundredths(currentSelectedProduct.price);
+        const selectedExtras = selectedModalExtras();
+        const extrasTotal = selectedExtras.reduce((sum, extra) => sum + hundredths(extra.pivot.price), 0);
+        const available = getAvailableStock(currentSelectedProduct, editingCartItemId, selectedExtras.map(extra => extra.id));
+        const validPrice = basePrice !== null && selectedExtras.every(extra => hundredths(extra.pivot.price) !== null);
 
-        const selectedExtras = Array.from(document.querySelectorAll('.extra-checkbox:checked'));
-        const extrasTotal = selectedExtras.reduce((sum, cb) => {
-            return sum + (parseFloat(cb.dataset.price) || 0);
-        }, 0);
+        document.getElementById('modal-subtotal').innerText = `$${formatPrice((basePrice + extrasTotal) * quantity)}`;
+        document.getElementById('modal-extras-count').innerText = `${selectedExtras.length} extra(s)`;
+        document.getElementById('modal-unit-detail').innerText = selectedExtras.length
+            ? `Precio base + $${formatPrice(extrasTotal)} en extras.`
+            : 'Sin extras seleccionados.';
 
-        const subtotal = (basePrice + extrasTotal) * quantity;
-
-        document.getElementById('modal-subtotal').innerText = `$${subtotal.toFixed(2)}`;
-
-        const extrasCount = selectedExtras.length;
-        const extrasCountLabel = document.getElementById('modal-extras-count');
-
-        if (extrasCountLabel) {
-            extrasCountLabel.innerText = `${extrasCount} extra(s)`;
+        let message = '';
+        if (!validPrice) {
+            message = 'Revisa el precio de este producto o extra en el catálogo.';
+        } else if (available < quantity) {
+            message = available === 0
+                ? 'Inventario insuficiente para esta combinación. Quita un extra o revisa el carrito.'
+                : `Hay ${available} unidad(es) disponibles con estos extras. Reduce la cantidad.`;
         }
 
-        const unitDetail = document.getElementById('modal-unit-detail');
-
-        if (unitDetail) {
-            if (extrasCount > 0) {
-                unitDetail.innerText = `Precio base + $${extrasTotal.toFixed(2)} en extras.`;
-            } else {
-                unitDetail.innerText = 'Sin extras seleccionados.';
-            }
-        }
+        const feedback = document.getElementById('modal-stock-feedback');
+        feedback.innerText = message;
+        feedback.classList.toggle('hidden', !message);
+        document.getElementById('btn-add-modal').disabled = Boolean(message);
     }
-
 
     function closeProductModal() {
         const modal = document.getElementById('product-modal');
@@ -810,7 +827,7 @@
     function changeModalQuantity(amount) {
         let span = document.getElementById('modal-quantity');
         let current = parseInt(span.innerText);
-        let available = getAvailableStock(currentSelectedProduct, editingCartItemId);
+        let available = getAvailableStock(currentSelectedProduct, editingCartItemId, selectedModalExtras().map(extra => extra.id));
 
         if (amount > 0 && current >= available) {
             Swal.fire('Stock limitado', `Solo puedes preparar ${available} unidad(es) con tu inventario actual.`, 'warning');
@@ -824,21 +841,19 @@
     }
 
     function addToCartFromModal() {
-        const quantity = parseInt(document.getElementById('modal-quantity').innerText);
-        const checkboxes = document.querySelectorAll('.extra-checkbox:checked');
-        const selectedExtras = Array.from(checkboxes).map(cb => ({ id: cb.value, name: cb.dataset.name, price: parseFloat(cb.dataset.price) }));
+        updateModalSubtotal();
+        if (document.getElementById('btn-add-modal').disabled) return;
 
-        const basePrice = parseFloat(currentSelectedProduct.price);
-        const extrasTotal = selectedExtras.reduce((sum, extra) => sum + extra.price, 0);
-        const subtotal = (basePrice + extrasTotal) * quantity;
-
+        const quantity = Number(document.getElementById('modal-quantity').innerText);
+        const selectedExtras = selectedModalExtras();
+        const extrasTotal = selectedExtras.reduce((sum, extra) => sum + hundredths(extra.pivot.price), 0);
         const newItem = {
-            cartItemId: editingCartItemId ? editingCartItemId : Date.now().toString(),
+            cartItemId: editingCartItemId ?? String(nextCartItemId++),
             product: currentSelectedProduct,
-            quantity: quantity,
+            quantity,
             extras: selectedExtras,
-            unitPrice: basePrice,
-            subtotal: subtotal
+            requirements: ingredientRequirements(currentSelectedProduct, selectedExtras.map(extra => extra.id)),
+            subtotal: (hundredths(currentSelectedProduct.price) + extrasTotal) * quantity
         };
 
         if (editingCartItemId) {
@@ -889,13 +904,13 @@
             emptyMsg.style.display = 'none';
             cart.forEach(item => {
                 globalCartTotal += item.subtotal;
-                let extrasHtml = item.extras.length > 0 ? `<p class="text-xs text-stone-400 mt-0.5">+ ${item.extras.map(e => e.name).join(', ')}</p>` : '';
+                let extrasHtml = item.extras.length > 0 ? `<p class="text-xs text-stone-400 mt-0.5">+ ${item.extras.map(e => escapeHtml(e.name)).join(', ')}</p>` : '';
                 const html = `
                     <div class="bg-white p-2.5 rounded-xl shadow-sm border border-stone-100 flex gap-2 animate-fade-in-down z-10">
                         <div class="flex-1">
-                            <h4 class="font-bold text-xs text-stone-800 leading-tight">${item.product.name}</h4>
+                            <h4 class="font-bold text-xs text-stone-800 leading-tight">${escapeHtml(item.product.name)}</h4>
                             ${extrasHtml}
-                            <div class="font-black text-amber-700 text-xs mt-1">$${item.subtotal.toFixed(2)}</div>
+                            <div class="font-black text-amber-700 text-xs mt-1">$${formatPrice(item.subtotal)}</div>
                         </div>
                         <div class="flex flex-col items-end justify-between">
                             <div class="flex gap-2">
@@ -907,15 +922,15 @@
                     </div>`;
                 container.insertAdjacentHTML('beforeend', html);
             });
-            document.getElementById('cart-total').innerText = `$${globalCartTotal.toFixed(2)}`;
+            document.getElementById('cart-total').innerText = `$${formatPrice(globalCartTotal)}`;
             const mobileTotal = document.getElementById('mobile-cart-total');
             if (mobileTotal) {
-                mobileTotal.innerText = `$${globalCartTotal.toFixed(2)}`;
+                mobileTotal.innerText = `$${formatPrice(globalCartTotal)}`;
             }
         }
+        evaluatePointsPayment();
         calculateChange();
-    evaluatePointsPayment();
-    updateGridStock(); 
+        updateGridStock();
     }
 
     function removeFromCart(cartItemId) { cart = cart.filter(item => item.cartItemId !== cartItemId); renderCart(); }
@@ -944,48 +959,45 @@
         const changeLabel = document.getElementById('change-amount');
         const cashInput = document.getElementById('cash-received');
 
-        if (cart.length === 0) {checkoutBtn.disabled = true;changeLabel.innerText = '$0.00';changeLabel.className = 'text-base font-black text-stone-500';return;}
-        if (currentPaymentMethod === 'efectivo') {
-            const received = parseFloat(cashInput.value) || 0;
-            const change = received - globalCartTotal;
-            if (change >= 0 && received > 0) {
-                changeLabel.innerText = `$${change.toFixed(2)}`;
-                changeLabel.className = 'text-base font-black text-green-600';
-                checkoutBtn.disabled = false;
-            } else {
-                changeLabel.innerText = 'Falta dinero';
-                changeLabel.className = 'text-xs font-bold text-red-500';
-                checkoutBtn.disabled = true;
-            }
-        } else { checkoutBtn.disabled = false; }
+        checkoutBtn.disabled = checkoutInProgress || cart.length === 0;
+        if (cart.length === 0 || currentPaymentMethod !== 'efectivo') {
+            changeLabel.innerText = '$0.00';
+            changeLabel.className = 'text-base font-black text-stone-500';
+            return;
+        }
+
+        const received = hundredths(cashInput.value);
+        if (received !== null && received >= globalCartTotal) {
+            changeLabel.innerText = `$${formatPrice(received - globalCartTotal)}`;
+            changeLabel.className = 'text-base font-black text-green-600';
+        } else {
+            changeLabel.innerText = received === null && cashInput.value ? 'Importe inválido' : 'Falta dinero';
+            changeLabel.className = 'text-xs font-bold text-red-500';
+            checkoutBtn.disabled = true;
+        }
     }
 
     async function processCheckout() {
-        if (cart.length === 0) return;
-        
         const btn = document.getElementById('checkout-btn');
+        if (btn.disabled || checkoutInProgress || cart.length === 0) return;
+
+        checkoutInProgress = true;
         btn.disabled = true;
         btn.innerHTML = '<svg class="animate-spin h-5 w-5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Cobrando...</span>';
 
-        let exactReceived = globalCartTotal, exactChange = 0;
-        if (currentPaymentMethod === 'efectivo') {
-            const cashInput = parseFloat(document.getElementById('cash-received').value);
-            if (!isNaN(cashInput) && cashInput >= globalCartTotal) { exactReceived = cashInput; exactChange = cashInput - globalCartTotal; }
-        }
-
         const payload = {
+            cash_register_id: @js($activeRegister?->id ?: null),
             payment_method: currentPaymentMethod,
-            total: globalCartTotal,
-            customer_id: currentSelectedCustomer ? currentSelectedCustomer.id : null,
-            cash_received: currentPaymentMethod === 'efectivo' ? exactReceived : null,
-            cash_change: currentPaymentMethod === 'efectivo' ? exactChange : 0,
+            customer_id: currentSelectedCustomer?.id ?? null,
             items: cart.map(item => ({
                 product_id: item.product.id,
                 quantity: item.quantity,
-                unit_price: item.unitPrice,
-                extras: item.extras
+                extras: item.extras.map(extra => ({ id: extra.id }))
             }))
         };
+        if (currentPaymentMethod === 'efectivo') {
+            payload.cash_received = document.getElementById('cash-received').value;
+        }
 
         try {
             const response = await fetch('{{ route("pos.store") }}', {
@@ -995,23 +1007,24 @@
             });
             const data = await response.json();
 
-            if (data.success) {
-                window.open(
-                    `/pos/ticket/${data.order_id}`,
-                    'Ticket',
-                    'width=420,height=650'
-                );
-                setTimeout(() => { cart = []; document.getElementById('cash-received').value = ''; window.location.reload(); }, 1000);
-            } else {
-                Swal.fire('Error', data.message, 'error');
-                btn.innerHTML = '<span>🧾</span><span>Cobrar ticket</span>';
-                btn.disabled = false;
+            if (response.ok && data.success) {
+                window.open(`/pos/ticket/${data.order_id}`, 'Ticket', 'width=420,height=650');
+                cart = [];
+                setTimeout(() => window.location.reload(), 1000);
+                return;
             }
+
+            const message = response.status === 419
+                ? 'Tu sesión ha vencido. Actualiza la página para volver a cobrar.'
+                : data.message || 'No se pudo completar la venta.';
+            Swal.fire({ title: 'Cobro rechazado', text: message, icon: 'error' });
         } catch (error) {
-            Swal.fire('Error', 'Ocurrió un error en el cobro.', 'error');
-            btn.innerHTML = '<span>🧾</span><span>Cobrar ticket</span>';
-            btn.disabled = false;
+            Swal.fire('Sin confirmación', 'Revisa el historial de ventas antes de volver a cobrar.', 'error');
         }
+
+        checkoutInProgress = false;
+        btn.innerHTML = '<span>🧾</span><span>Cobrar ticket</span>';
+        calculateChange();
     }
 
     // --- LÓGICA DE CLIENTES VIP ---
@@ -1187,11 +1200,14 @@
     function evaluatePointsPayment() {
         const btnPuntos = document.getElementById('btn-puntos');
 
-        if (currentSelectedCustomer && parseFloat(currentSelectedCustomer.points) >= globalCartTotal && globalCartTotal > 0) {
+        const pointsNeeded = pointValueInCents ? Math.ceil(globalCartTotal / pointValueInCents) : null;
+
+        if (currentSelectedCustomer && cart.length > 0 && pointsNeeded !== null
+            && Number(currentSelectedCustomer.points) >= pointsNeeded) {
             btnPuntos.disabled = false;
             btnPuntos.classList.remove('text-stone-300', 'cursor-not-allowed');
             btnPuntos.classList.add('text-amber-700', 'hover:border-amber-400');
-            btnPuntos.title = "Pagar orden completa con Puntos Ignoto";
+            btnPuntos.title = `Pagar orden completa con ${pointsNeeded} puntos`;
         } else {
             btnPuntos.disabled = true;
             btnPuntos.classList.add('text-stone-300', 'cursor-not-allowed');

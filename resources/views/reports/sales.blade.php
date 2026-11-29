@@ -1,236 +1,26 @@
 @extends('layouts.admin')
 
+@section('title', 'Reporte de ventas · Ignoto Café')
 @section('content')
 
 <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
 
-<div class="max-w-7xl mx-auto space-y-6">
+<div class="report-executive">
+    @include('reports.partials.heading', ['heading' => 'Reporte de ventas', 'routeSection' => 'sales'])
+    @include('reports.partials.filters', ['routeSection' => 'sales'])
+    @include('reports.partials.metrics')
+    <p class="report-observation">{{ $executiveSummary }}</p>
+    @include('reports.partials.comparison')
 
-    {{-- ENCABEZADO --}}
-    <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div>
-            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold mb-3">
-                📈 Reporte de ventas
-            </div>
-
-            <h1 class="font-serif text-3xl md:text-4xl font-bold text-amber-900">
-                Reporte de ventas
-            </h1>
-
-            <p class="text-stone-500 mt-1">
-                Periodo analizado:
-                <span class="font-bold text-stone-700">{{ $periodLabel }}</span>
-            </p>
-        </div>
-
-        <div class="flex flex-col sm:flex-row gap-3">
-            <a href="{{ route('reports.index') }}"
-               class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-white border border-stone-300 text-stone-700 font-bold hover:bg-stone-50 transition">
-                ← Reportes
-            </a>
-
-            <a href="{{ route('reports.sales.excel', request()->query()) }}"
-                class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-green-700 text-white font-bold hover:bg-green-800 transition">
-                📊 Exportar Excel
-            </a>
-
-            <a href="{{ route('reports.sales.pdf', request()->query()) }}"
-                class="inline-flex justify-center items-center px-5 py-3 rounded-xl bg-red-700 text-white font-bold hover:bg-red-800 transition">
-                📄 Exportar PDF
-            </a>
-        </div>
-    </div>
-
-    {{-- FILTROS --}}
-    <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
-        <div class="bg-stone-900 px-6 py-4">
-            <h2 class="font-bold text-white flex items-center gap-2">
-                🔎 Filtros del reporte
-            </h2>
-            <p class="text-xs text-stone-300 mt-1">
-                Filtra por periodo rápido, fecha personalizada, agrupación, método de pago, estado y búsqueda.
-            </p>
-        </div>
-
-        <form method="GET" action="{{ route('reports.sales') }}" class="p-5 bg-stone-50">
-            <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-4">
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Periodo rápido
-                    </label>
-
-                    <select name="period"
-                            id="period-select"
-                            class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="hoy" {{ $period === 'hoy' ? 'selected' : '' }}>Hoy</option>
-                        <option value="semana" {{ $period === 'semana' ? 'selected' : '' }}>Semana</option>
-                        <option value="mes" {{ $period === 'mes' ? 'selected' : '' }}>Mes</option>
-                        <option value="bimestre" {{ $period === 'bimestre' ? 'selected' : '' }}>Bimestre</option>
-                        <option value="trimestre" {{ $period === 'trimestre' ? 'selected' : '' }}>Trimestre</option>
-                        <option value="semestre" {{ $period === 'semestre' ? 'selected' : '' }}>Semestre</option>
-                        <option value="anio" {{ $period === 'anio' ? 'selected' : '' }}>Año</option>
-                        <option value="personalizado" {{ $period === 'personalizado' ? 'selected' : '' }}>Personalizado</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Agrupar por
-                    </label>
-
-                    <select name="group_by"
-                            class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="dia" {{ $groupBy === 'dia' ? 'selected' : '' }}>Día</option>
-                        <option value="semana" {{ $groupBy === 'semana' ? 'selected' : '' }}>Semana</option>
-                        <option value="mes" {{ $groupBy === 'mes' ? 'selected' : '' }}>Mes</option>
-                        <option value="bimestre" {{ $groupBy === 'bimestre' ? 'selected' : '' }}>Bimestre</option>
-                        <option value="trimestre" {{ $groupBy === 'trimestre' ? 'selected' : '' }}>Trimestre</option>
-                        <option value="semestre" {{ $groupBy === 'semestre' ? 'selected' : '' }}>Semestre</option>
-                        <option value="anio" {{ $groupBy === 'anio' ? 'selected' : '' }}>Año</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Desde
-                    </label>
-
-                    <input type="date"
-                           name="from"
-                           value="{{ $from }}"
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Hasta
-                    </label>
-
-                    <input type="date"
-                           name="to"
-                           value="{{ $to }}"
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Método
-                    </label>
-
-                    <select name="payment_method"
-                            class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="todos" {{ $paymentFilter === 'todos' ? 'selected' : '' }}>Todos</option>
-                        <option value="efectivo" {{ $paymentFilter === 'efectivo' ? 'selected' : '' }}>Efectivo</option>
-                        <option value="tarjeta" {{ $paymentFilter === 'tarjeta' ? 'selected' : '' }}>Tarjeta</option>
-                        <option value="puntos" {{ $paymentFilter === 'puntos' ? 'selected' : '' }}>Puntos</option>
-                    </select>
-                </div>
-
-                <div>
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Estado tabla
-                    </label>
-
-                    <select name="status"
-                            class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                        <option value="todos" {{ $statusFilter === 'todos' ? 'selected' : '' }}>Todos</option>
-                        <option value="completado" {{ $statusFilter === 'completado' ? 'selected' : '' }}>Completado</option>
-                        <option value="cancelado" {{ $statusFilter === 'cancelado' ? 'selected' : '' }}>Cancelado</option>
-                    </select>
-                </div>
-
-                <div class="md:col-span-2 xl:col-span-5">
-                    <label class="block text-xs font-black text-stone-500 uppercase tracking-wide mb-1">
-                        Buscar
-                    </label>
-
-                    <input type="text"
-                           name="search"
-                           value="{{ $search }}"
-                           placeholder="Ticket, cajero, cliente VIP o teléfono..."
-                           class="w-full rounded-xl border-stone-300 focus:border-amber-500 focus:ring-amber-500">
-                </div>
-
-                <div class="flex items-end">
-                    <button type="submit"
-                            class="w-full bg-amber-800 hover:bg-amber-900 text-white font-black px-5 py-2.5 rounded-xl transition">
-                        Generar
-                    </button>
-                </div>
-            </div>
-        </form>
-    </div>
-
-    {{-- INTERPRETACIÓN --}}
-    <div class="bg-white rounded-2xl shadow-sm border border-amber-100 p-5">
-        <h2 class="font-serif text-xl font-black text-amber-900 mb-2">
-            Interpretación del reporte
-        </h2>
-
-        <p class="text-sm text-stone-600 leading-relaxed">
-            {{ $executiveSummary }}
-        </p>
-    </div>
-
-    {{-- RESUMEN EJECUTIVO --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Ventas operadas</p>
-            <h3 class="text-2xl font-black text-amber-700 mt-1">${{ number_format($totalOperatedSales, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Efectivo + tarjeta + puntos</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Ingresos reales</p>
-            <h3 class="text-2xl font-black text-green-600 mt-1">${{ number_format($realIncome, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Efectivo + tarjeta</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Gastos activos</p>
-            <h3 class="text-2xl font-black text-red-600 mt-1">${{ number_format($expensesTotal, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">{{ $expensesCount }} gasto(s)</p>
-        </div>
-
-        <div class="bg-gradient-to-br from-amber-900 to-stone-900 rounded-2xl shadow-md border border-amber-800 p-5 text-white">
-            <p class="text-xs font-black uppercase text-amber-200">Utilidad operativa</p>
-            <h3 class="text-2xl font-black mt-1">${{ number_format($operatingProfit, 2) }}</h3>
-            <p class="text-xs text-amber-200 mt-1">Ingresos reales - gastos</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-xs font-black uppercase text-stone-400">Ticket promedio</p>
-            <h3 class="text-2xl font-black text-blue-700 mt-1">${{ number_format($averageTicket, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">{{ $completedOrdersCount }} completado(s)</p>
-        </div>
-    </div>
-
-    {{-- DETALLE DE MÉTRICAS --}}
-    <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Tickets completados</p>
-            <h3 class="text-2xl font-black text-green-700 mt-1">{{ $completedOrdersCount }}</h3>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Tickets cancelados</p>
-            <h3 class="text-2xl font-black text-red-600 mt-1">{{ $cancelledOrdersCount }}</h3>
-            <p class="text-xs text-stone-400 mt-1">${{ number_format($cancelledOrdersAmount, 2) }} cancelados</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Efectivo recibido</p>
-            <h3 class="text-2xl font-black text-green-700 mt-1">${{ number_format($cashReceived, 2) }}</h3>
-            <p class="text-xs text-stone-400 mt-1">Cambio: ${{ number_format($cashChange, 2) }}</p>
-        </div>
-
-        <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
-            <p class="text-sm font-bold text-stone-500">Puntos VIP</p>
-            <h3 class="text-2xl font-black text-purple-700 mt-1">{{ number_format($pointsEarned) }} ganados</h3>
-            <p class="text-xs text-stone-400 mt-1">{{ number_format($pointsUsed) }} usados</p>
-        </div>
-    </div>
+    <details class="report-panel">
+        <summary>Otros indicadores de ventas</summary>
+        <dl class="report-context mt-3">
+            <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }} · {{ $expensesCount }} gastos</dd></div>
+            <div><dt>Tickets cancelados</dt><dd>{{ $cancelledOrdersCount }} · ${{ number_format($cancelledOrdersAmount, 2) }}</dd></div>
+            <div><dt>Efectivo recibido</dt><dd>${{ number_format($cashReceived, 2) }} · Cambio ${{ number_format($cashChange, 2) }}</dd></div>
+            <div><dt>Puntos VIP</dt><dd>{{ number_format($pointsEarned) }} ganados · {{ number_format($pointsUsed) }} usados</dd></div>
+        </dl>
+    </details>
 
     {{-- GRÁFICAS --}}
     <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -507,6 +297,10 @@
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
+        if (typeof ApexCharts !== 'function') {
+            return;
+        }
+
         const moneyFormatter = new Intl.NumberFormat('es-MX', {
             style: 'currency',
             currency: 'MXN'
@@ -565,7 +359,7 @@
             fill: {
                 opacity: 0.25
             },
-            colors: ['#b45309', '#2563eb'],
+            colors: ['#715587', '#49678c'],
             dataLabels: {
                 enabled: false
             },
@@ -593,7 +387,7 @@
             },
             labels: paymentBreakdown.map(item => item.label),
             series: paymentBreakdown.map(item => Number(item.amount || 0)),
-            colors: ['#16a34a', '#2563eb', '#7c3aed'],
+            colors: ['#16a34a', '#49678c', '#715587'],
             legend: {
                 position: 'bottom'
             },
@@ -633,7 +427,7 @@
                     borderRadius: 6
                 }
             },
-            colors: ['#b45309'],
+            colors: ['#715587'],
             dataLabels: {
                 enabled: true
             }

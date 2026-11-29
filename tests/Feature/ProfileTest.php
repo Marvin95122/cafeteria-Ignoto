@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ProfileTest extends TestCase
@@ -12,13 +13,16 @@ class ProfileTest extends TestCase
 
     public function test_profile_page_is_displayed(): void
     {
-        $user = User::factory()->create();
+        $user = User::factory()->unverified()->create();
 
         $response = $this
             ->actingAs($user)
-            ->get('/profile');
+            ->get(route('profile.edit'));
 
-        $response->assertOk();
+        $response->assertOk()
+            ->assertViewIs('profile.edit')
+            ->assertSee(route('profile.update.admin'))
+            ->assertSee(route('verification.notice'));
     }
 
     public function test_profile_information_can_be_updated(): void
@@ -27,19 +31,19 @@ class ProfileTest extends TestCase
 
         $response = $this
             ->actingAs($user)
-            ->patch('/profile', [
+            ->post(route('profile.update.admin'), [
                 'name' => 'Test User',
-                'email' => 'test@example.com',
+                'email' => 'perfil@example.test',
             ]);
 
         $response
             ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
+            ->assertRedirectToRoute('dashboard');
 
         $user->refresh();
 
         $this->assertSame('Test User', $user->name);
-        $this->assertSame('test@example.com', $user->email);
+        $this->assertSame('perfil@example.test', $user->email);
         $this->assertNull($user->email_verified_at);
     }
 
@@ -47,53 +51,50 @@ class ProfileTest extends TestCase
     {
         $user = User::factory()->create();
 
+        $verifiedAt = $user->email_verified_at;
+
         $response = $this
             ->actingAs($user)
-            ->patch('/profile', [
+            ->post(route('profile.update'), [
                 'name' => 'Test User',
                 'email' => $user->email,
             ]);
 
         $response
             ->assertSessionHasNoErrors()
-            ->assertRedirect('/profile');
+            ->assertRedirectToRoute('dashboard');
 
-        $this->assertNotNull($user->refresh()->email_verified_at);
+        $this->assertEquals($verifiedAt, $user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account(): void
+    public function test_current_profile_route_does_not_allow_self_deletion(): void
+    {
+        $password = Str::random(32);
+        $user = User::factory()->create(['password' => $password]);
+
+        $response = $this
+            ->actingAs($user)
+            ->delete(route('profile.edit'), [
+                'password' => $password,
+            ]);
+
+        $response->assertStatus(405);
+        $this->assertAuthenticatedAs($user);
+        $this->assertModelExists($user);
+    }
+
+    public function test_legacy_self_deletion_route_is_absent(): void
     {
         $user = User::factory()->create();
 
         $response = $this
             ->actingAs($user)
             ->delete('/profile', [
-                'password' => 'password',
+                'password' => Str::random(32),
             ]);
 
-        $response
-            ->assertSessionHasNoErrors()
-            ->assertRedirect('/');
-
-        $this->assertGuest();
-        $this->assertNull($user->fresh());
-    }
-
-    public function test_correct_password_must_be_provided_to_delete_account(): void
-    {
-        $user = User::factory()->create();
-
-        $response = $this
-            ->actingAs($user)
-            ->from('/profile')
-            ->delete('/profile', [
-                'password' => 'wrong-password',
-            ]);
-
-        $response
-            ->assertSessionHasErrorsIn('userDeletion', 'password')
-            ->assertRedirect('/profile');
-
-        $this->assertNotNull($user->fresh());
+        $response->assertNotFound();
+        $this->assertAuthenticatedAs($user);
+        $this->assertModelExists($user);
     }
 }

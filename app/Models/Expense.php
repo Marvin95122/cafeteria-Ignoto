@@ -14,6 +14,7 @@ class Expense extends Model
         'amount',
         'receipt_image',
         'status',
+        'lifecycle_version',
         'cancelled_by',
         'cancellation_reason',
         'cancelled_at',
@@ -21,6 +22,7 @@ class Expense extends Model
 
     protected $casts = [
         'cancelled_at' => 'datetime',
+        'lifecycle_version' => 'integer',
     ];
 
     // Usuario que registró el gasto
@@ -33,6 +35,11 @@ class Expense extends Model
     public function cashRegister()
     {
         return $this->belongsTo(CashRegister::class);
+    }
+
+    public function refundResolution()
+    {
+        return $this->hasOne(OrderRefundResolution::class);
     }
 
     // Usuario que canceló/anuló el gasto

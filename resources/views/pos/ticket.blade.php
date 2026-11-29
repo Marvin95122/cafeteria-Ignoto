@@ -260,14 +260,14 @@
                 </td>
                 <td class="text-right">
                     <span class="bold">Fecha:</span>
-                    {{ $order->created_at->format('d/m/Y') }}
+                    {{ $order->created_at?->format('d/m/Y') ?? 'Sin registro' }}
                 </td>
             </tr>
 
             <tr>
                 <td>
                     <span class="bold">Hora:</span>
-                    {{ $order->created_at->format('h:i A') }}
+                    {{ $order->created_at?->format('h:i A') ?? 'Sin registro' }}
                 </td>
                 <td class="text-right">
                     <span class="bold">Estado:</span>
@@ -289,6 +289,15 @@
                 </td>
             </tr>
 
+            <tr>
+                <td colspan="2">
+                    <span class="bold">Estado</span>
+                    {{ ucfirst($order->status) }}
+                    @if($order->cash_register_id)
+                        · Turno #{{ $order->cash_register_id }}
+                    @endif
+                </td>
+            </tr>
             @if($order->customer)
                 <tr>
                     <td colspan="2">
@@ -313,11 +322,6 @@
 
             <tbody>
                 @foreach($order->items as $item)
-                    @php
-                        $extrasTotal = collect($item->extras ?? [])->sum('price');
-                        $unitTotal = $item->unit_price + $extrasTotal;
-                    @endphp
-
                     <tr class="item-row">
                         <td class="text-center bold">
                             {{ $item->quantity }}
@@ -325,7 +329,7 @@
 
                         <td>
                             <span class="item-name">
-                                {{ $item->product->name ?? 'Producto no disponible' }}
+                                {{ $item->product_name ?? $item->product->name ?? 'Producto no disponible' }}
                             </span>
 
                             <div class="item-detail">
@@ -341,7 +345,7 @@
                                 @endif
 
                                 <span class="extra-line">
-                                    Unitario: ${{ number_format($unitTotal, 2) }}
+                                    Unitario: ${{ number_format($item->sold_unit_total, 2) }}
                                 </span>
                             </div>
                         </td>
@@ -369,14 +373,14 @@
                 <tr>
                     <td>Efectivo recibido:</td>
                     <td class="text-right">
-                        ${{ number_format($received, 2) }}
+                        {{ $received === null ? 'Sin registro' : '$'.number_format($received, 2) }}
                     </td>
                 </tr>
 
                 <tr>
                     <td>Cambio:</td>
                     <td class="text-right">
-                        ${{ number_format($change, 2) }}
+                        {{ $change === null ? 'Sin registro' : '$'.number_format($change, 2) }}
                     </td>
                 </tr>
             @endif
@@ -394,7 +398,7 @@
                 <tr>
                     <td>Puntos usados:</td>
                     <td class="text-right">
-                        {{ number_format($pointsUsed) }} pts
+                        {{ $pointsUsed === null ? 'Sin registro' : number_format($pointsUsed).' pts' }}
                     </td>
                 </tr>
             @endif
@@ -415,7 +419,7 @@
                 @if($pointsUsed > 0)
                     <div>
                         Pago realizado con puntos:
-                        <span class="bold">{{ number_format($pointsUsed) }} pts</span>
+                        <span class="bold">{{ $pointsUsed === null ? 'Sin registro' : number_format($pointsUsed).' pts' }}</span>
                     </div>
                 @endif
 

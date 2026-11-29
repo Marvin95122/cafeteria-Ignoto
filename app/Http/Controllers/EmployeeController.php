@@ -198,6 +198,12 @@ class EmployeeController extends Controller
             return back()->with('error', 'No puedes eliminar definitivamente este usuario porque aparece como responsable de cancelaciones de gastos.');
         }
 
+        if (\App\Models\OrderStateChange::where('user_id', $user->id)->exists()
+            || \App\Models\CashRegisterAdjustment::where('user_id', $user->id)->exists()
+            || \App\Models\CashRegister::where('closed_by', $user->id)->exists()) {
+            return back()->with('error', 'La cuenta tiene intervenciones registradas en tickets o cortes.');
+        }
+
         $user->delete();
 
         return redirect()

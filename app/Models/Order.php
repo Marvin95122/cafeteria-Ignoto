@@ -8,6 +8,8 @@ class Order extends Model
 {
     protected $fillable = [
         'user_id', 
+        'cash_register_id',
+        'lifecycle_version',
         'customer_id',
         'customer_name', 
         'total', 
@@ -29,6 +31,7 @@ class Order extends Model
         'cash_change' => 'decimal:2',
         'points_earned' => 'integer',
         'points_used' => 'integer',
+        'lifecycle_version' => 'integer',
     ];
 
     // Relación con el cajero
@@ -41,6 +44,43 @@ class Order extends Model
     public function items()
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function cashRegister()
+    {
+        return $this->belongsTo(CashRegister::class);
+    }
+
+    public function stateChanges()
+    {
+        return $this->hasMany(OrderStateChange::class)->orderByDesc('version');
+    }
+
+    public function latestStateChange()
+    {
+        return $this->hasOne(OrderStateChange::class)->ofMany('version', 'max');
+    }
+
+    public function refunds()
+    {
+        return $this->hasMany(OrderRefund::class);
+    }
+
+    public function pointMovements()
+    {
+        return $this->hasMany(VipPointMovement::class);
+    }
+
+    public function inventoryManifest()
+    {
+        return $this->hasOne(OrderInventoryManifest::class);
+    }
+
+    public function hasInventoryHistory(): bool
+    {
+        $this->loadMissing(['inventoryManifest', 'items.consumptions']);
+
+        return $this->inventoryManifest?->matches($this->items) ?? false;
     }
 
     // Vinculación con el Cliente VIP -->
