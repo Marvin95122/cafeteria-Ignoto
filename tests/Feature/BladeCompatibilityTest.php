@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Facade;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\View;
 use Tests\TestCase;
 
 class BladeCompatibilityTest extends TestCase
@@ -12,24 +14,28 @@ class BladeCompatibilityTest extends TestCase
     public function test_all_blade_templates_cache_and_clear_in_an_isolated_directory(): void
     {
         $directory = sys_get_temp_dir().DIRECTORY_SEPARATOR.'ignoto-blade-'.bin2hex(random_bytes(8));
-        File::makeDirectory($directory);
-        config(['view.compiled' => $directory]);
-        $app = $this->app;
-
-        // Volver a resolver el compilador con el directorio desechable.
-        $app->forgetInstance('blade.compiler');
-        Blade::clearResolvedInstance('blade.compiler');
+        $originalCompiledDirectory = config('view.compiled');
 
         try {
+            // El motor de vistas puede conservar un compilador resuelto antes del cambio.
+            View::getEngineResolver()->resolve('blade');
+            Blade::getFacadeRoot();
+
+            File::makeDirectory($directory);
+            config(['view.compiled' => $directory]);
+            $this->forgetViewInstances();
+
             $this->assertSame(0, Artisan::call('view:clear'), Artisan::output());
             $this->assertSame(0, Artisan::call('view:cache'), Artisan::output());
             foreach (['auth/register', 'profile/partials/delete-user-form', 'layouts/navigation'] as $template) {
-                $source = resource_path("views/{$template}.blade.php");
+                $source = realpath(resource_path("views/{$template}.blade.php"));
                 $this->assertFileExists(app('blade.compiler')->getCompiledPath($source));
             }
             $this->assertSame(0, Artisan::call('view:clear'), Artisan::output());
             $this->assertSame([], File::files($directory));
         } finally {
+            config(['view.compiled' => $originalCompiledDirectory]);
+            $this->forgetViewInstances();
             File::deleteDirectory($directory);
         }
     }
@@ -60,5 +66,13 @@ class BladeCompatibilityTest extends TestCase
         $this->assertStringContainsString('Opciones', $html);
         $this->assertStringContainsString('Abrir caja', $html);
         $this->assertStringContainsString('w-64', $html);
+    }
+
+    private function forgetViewInstances(): void
+    {
+        foreach (['view', 'view.engine.resolver', 'blade.compiler'] as $service) {
+            $this->app->forgetInstance($service);
+            Facade::clearResolvedInstance($service);
+        }
     }
 }
