@@ -4,14 +4,15 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
+use Symfony\Component\HttpFoundation\Response;
 
 class RoleMiddleware
 {
-    public function handle($request, Closure $next, ...$roles)
+    public function handle(Request $request, Closure $next, string ...$roles): Response
     {
-        // Si el usuario no está logueado o su rol no está en la lista de permitidos, lo bloqueamos
-        if (!auth()->check() || !in_array(auth()->user()->role, $roles)) {
+        $user = $request->user();
+
+        if ($user === null || ! $user->active || ! in_array($user->role, $roles, true)) {
             abort(403, 'No tienes permiso para acceder a esta pantalla.');
         }
 
