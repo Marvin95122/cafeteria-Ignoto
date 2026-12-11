@@ -12,6 +12,7 @@ use App\Models\Setting;
 use App\Services\ProcessPosSale;
 use App\Services\VipPointLedger;
 use App\Support\Decimal;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
@@ -74,10 +75,13 @@ class PosController extends Controller
     {
         try {
             $data = $request->validate([
+                'discount_percent' => 'sometimes|required|integer:strict|between:0,100',
+                'checkout_key' => 'sometimes|required|uuid',
+                'order_id' => 'prohibited',
                 'cash_register_id' => 'sometimes|required|integer|min:1',
                 'payment_method' => 'required|string|in:efectivo,tarjeta,puntos',
                 'customer_id' => 'nullable|required_if:payment_method,puntos|integer|min:1',
-                'cash_received' => ['exclude_unless:payment_method,efectivo', 'required', Decimal::rule()],
+                'cash_received' => ['exclude_unless:payment_method,efectivo', 'sometimes', 'required', Decimal::rule()],
                 'items' => 'required|array|list|min:1',
                 'items.*' => 'required|array',
                 'items.*.product_id' => 'required|integer|min:1',
@@ -86,6 +90,7 @@ class PosController extends Controller
                 'items.*.extras.*' => 'required|array',
                 'items.*.extras.*.id' => 'required|integer|min:1',
             ], [
+                'discount_percent.*' => 'Indica un porcentaje entero entre 0 y 100.',
                 'payment_method.*' => 'Selecciona un método de pago válido.',
                 'customer_id.*' => 'Selecciona un cliente VIP válido para este cobro.',
                 'cash_received.required' => 'Indica el importe de efectivo recibido.',
@@ -96,6 +101,8 @@ class PosController extends Controller
             ]);
 
             $order = $sale->execute($data, $request->user()->id);
+        } catch (AuthorizationException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 403);
         } catch (ValidationException $exception) {
             return response()->json([
                 'success' => false,
@@ -117,6 +124,9 @@ class PosController extends Controller
             'success' => true,
             'message' => 'Venta procesada con éxito.',
             'order_id' => $order->id,
+            'subtotal' => $order->subtotalBeforeDiscount(),
+            'discount_percent' => $order->discount_percent,
+            'discount_amount' => $order->discount_amount,
             'total' => Decimal::format(Decimal::hundredths($order->total)),
             'points_earned' => $order->points_earned,
             'points_used' => $order->points_used,

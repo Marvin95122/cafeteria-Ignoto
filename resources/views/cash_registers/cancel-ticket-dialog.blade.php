@@ -45,7 +45,7 @@
         const data = button.dataset;
         const cash = data.method === 'efectivo' && data.positive === 'yes';
         const card = data.method === 'tarjeta' && data.positive === 'yes';
-        const points = data.method === 'puntos';
+        const points = data.method === 'puntos' && data.positive === 'yes';
         const canReturn = data.return === 'yes';
         const stock = form.elements.action_type;
 

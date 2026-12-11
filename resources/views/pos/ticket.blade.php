@@ -362,6 +362,16 @@
 
         {{-- TOTALES --}}
         <table class="totals">
+            @if($order->discount_percent)
+                <tr>
+                    <td>Subtotal:</td>
+                    <td class="text-right">${{ number_format($order->subtotalBeforeDiscount(), 2) }}</td>
+                </tr>
+                <tr>
+                    <td>Descuento {{ $order->discount_percent }}%:</td>
+                    <td class="text-right">−${{ number_format($order->discount_amount, 2) }}</td>
+                </tr>
+            @endif
             <tr class="total-row">
                 <td>TOTAL:</td>
                 <td class="text-right">

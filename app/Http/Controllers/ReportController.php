@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Expense;
 use Carbon\Carbon;
 use App\Services\CashRegisterTotals;
@@ -882,7 +883,7 @@ class ReportController extends Controller
             ->select(
                 DB::raw("COALESCE(order_items.product_name, products.name, 'Producto histórico') as name"),
                 DB::raw('SUM(order_items.quantity) as total_sold'),
-                DB::raw('SUM(order_items.subtotal) as total_revenue')
+                DB::raw(OrderItem::NET_SALES_SQL.' as total_revenue')
             )
             ->where('orders.status', 'completado')
             ->whereBetween('orders.created_at', [$startDate, $endDate]);

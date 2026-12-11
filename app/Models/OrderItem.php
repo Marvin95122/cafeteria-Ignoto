@@ -8,12 +8,16 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderItem extends Model
 {
+    // La participación por producto debe conciliar con el total neto de los tickets.
+    public const NET_SALES_SQL = 'ROUND(SUM(order_items.subtotal - order_items.discount_share), 2)';
+
     protected $fillable = [
         'order_id', 
         'product_id', 
         'quantity', 
         'unit_price', 
         'subtotal', 
+        'discount_share',
         'extras',
         'product_name',
         'manual_stock_units',

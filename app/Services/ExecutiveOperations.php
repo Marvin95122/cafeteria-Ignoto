@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\InventoryMovement;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\VipPointMovement;
 use Illuminate\Support\Facades\DB;
@@ -85,13 +86,14 @@ final class ExecutiveOperations
         $completedLines = DB::table('order_items')->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
             ->where('orders.status', 'completado')->whereBetween('orders.created_at', $this->dates($range));
+        $netSales = OrderItem::NET_SALES_SQL;
         $sales = (clone $completedLines)
             ->selectRaw("{$historicalName} AS historical_name")
-            ->selectRaw('SUM(order_items.quantity) as units, SUM(order_items.subtotal) as amount')
+            ->selectRaw("SUM(order_items.quantity) as units, {$netSales} as amount")
             ->groupByRaw($historicalName)->orderByDesc('units')->orderBy('historical_name')->get();
         $metrics = [
             'units' => $this->metric('Unidades vendidas', (int) $sales->sum('units'), 'count', 'Tickets completados del periodo'),
-            'amount' => $this->metric('Valor de líneas vendidas', (float) $sales->sum('amount'), 'money', 'Subtotales históricos, incluidos canjes'),
+            'amount' => $this->metric('Valor de líneas vendidas', (float) $sales->sum('amount'), 'money', 'Importes tras descuentos, incluidos canjes'),
             'sold' => $this->metric('Referencias con ventas', $sales->count(), 'count', 'Agrupadas por nombre del ticket'),
         ];
         if (! $details) {
@@ -106,7 +108,7 @@ final class ExecutiveOperations
                 $products->filter(fn ($item) => $item->active && $item->calculated_stock === 0)->count()])->values()->all();
         $categoryLabel = "COALESCE(categories.name, 'Sin categoría verificable')";
         $salesByCategory = $completedLines->leftJoin('categories', 'categories.id', '=', 'products.category_id')
-            ->selectRaw("{$categoryLabel} AS category, SUM(order_items.quantity) as units, SUM(order_items.subtotal) as amount")
+            ->selectRaw("{$categoryLabel} AS category, SUM(order_items.quantity) as units, {$netSales} as amount")
             ->groupByRaw($categoryLabel)->orderByDesc('units')->get();
         $leader = $sales->first();
         $observation = $leader
