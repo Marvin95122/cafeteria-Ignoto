@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Ingredient;
@@ -139,7 +140,7 @@ class DashboardController extends Controller
             ->select(
                 'products.name',
                 DB::raw('SUM(order_items.quantity) as total_sold'),
-                DB::raw('SUM(order_items.subtotal) as total_revenue')
+                DB::raw(OrderItem::NET_SALES_SQL.' as total_revenue')
             )
             ->where('orders.status', 'completado')
             ->where('orders.created_at', '>=', $startOfMonth)

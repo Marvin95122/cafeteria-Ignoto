@@ -1,3 +1,10 @@
+@if($order->discount_percent)
+    <p class="mt-1 text-xs font-bold text-amber-800">
+        Subtotal ${{ number_format($order->subtotalBeforeDiscount(), 2) }}
+        · Descuento {{ $order->discount_percent }}% (−${{ number_format($order->discount_amount, 2) }})
+        · Autorizó {{ $order->discountAuthorizer?->name ?? '#'.$order->discount_authorized_by }}
+    </p>
+@endif
 @if($order->stateChanges->isNotEmpty() || $order->refunds->isNotEmpty())
     <details class="mt-2 text-xs text-stone-600">
         <summary class="cursor-pointer font-bold text-amber-800">Historial del ticket</summary>

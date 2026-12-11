@@ -10,10 +10,13 @@ use App\Models\Order;
 use App\Models\OrderInventoryManifest;
 use App\Models\Product;
 use App\Models\Setting;
+use App\Models\User;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 final class ProcessPosSale
 {
@@ -28,12 +31,29 @@ final class ProcessPosSale
                 $this->reject('payment_method', 'El turno de caja cambió. Actualiza el POS antes de cobrar.');
             }
 
-            [$lines, $products, $manual, $ingredients, $total] = $this->buildCart($data['items']);
-            $method = $data['payment_method'];
-            $received = $method === 'efectivo' ? Decimal::hundredths($data['cash_received']) : null;
+            $percent = $data['discount_percent'] ?? 0;
+            if ($percent > 0 && ! User::lockForUpdate()->find($userId)?->canDiscountOrders()) {
+                throw new AuthorizationException('Solo un administrador o gerente activo puede aplicar descuentos.');
+            }
 
-            if ($method === 'efectivo' && $received < $total) {
-                $this->reject('cash_received', 'El efectivo recibido no cubre el total vigente de $'.Decimal::format($total).'.');
+            $checkoutKey = $data['checkout_key'] ?? null;
+            if ($checkoutKey && Order::where('checkout_key', $checkoutKey)->exists()) {
+                throw new ConflictHttpException('Este cobro ya se registró. Consulta el historial antes de continuar.');
+            }
+
+            [$lines, $products, $manual, $ingredients, $subtotal] = $this->buildCart($data['items']);
+            $discount = $this->discountCents($subtotal, $percent);
+            $total = $subtotal - $discount;
+            $method = $data['payment_method'];
+            $received = null;
+            if ($method === 'efectivo') {
+                $received = Decimal::hundredths($data['cash_received'] ?? 0);
+                if ($received === null || $received < $total) {
+                    $this->reject('cash_received', 'El efectivo recibido no cubre el total vigente de $'.Decimal::format($total).'.');
+                }
+                if ($total === 0 && $received !== 0) {
+                    $this->reject('cash_received', 'El total es cero. Registra la venta sin recibir efectivo.');
+                }
             }
 
             $customerId = $data['customer_id'] ?? null;
@@ -49,6 +69,10 @@ final class ProcessPosSale
                 'user_id' => $userId,
                 'cash_register_id' => $register->id,
                 'customer_id' => $customerId,
+                'checkout_key' => $checkoutKey,
+                'discount_percent' => $percent,
+                'discount_amount' => Decimal::format($discount),
+                'discount_authorized_by' => $percent > 0 ? $userId : null,
                 'total' => Decimal::format($total),
                 'payment_method' => $method,
                 'cash_received' => $received === null ? null : Decimal::format($received),
@@ -59,7 +83,15 @@ final class ProcessPosSale
             ]);
 
             $manifest = [];
+            $runningSubtotal = $allocated = 0;
             foreach ($lines as $line) {
+                // Solo para informes por producto. Las diferencias entre acumulados
+                // reparten hasta el último centavo sin cambiar precios ni subtotales.
+                $runningSubtotal += Decimal::hundredths($line['subtotal']);
+                $runningDiscount = $this->discountCents($runningSubtotal, $percent);
+                $line['discount_share'] = Decimal::format($runningDiscount - $allocated);
+                $allocated = $runningDiscount;
+
                 $consumptions = $line['consumptions'];
                 unset($line['consumptions']);
                 $item = $order->items()->create($line);
@@ -90,6 +122,12 @@ final class ProcessPosSale
 
             return $order;
         });
+    }
+
+    private function discountCents(int $subtotal, int $percent): int
+    {
+        // HALF_UP sobre el importe del descuento, una vez por ticket.
+        return intdiv($subtotal * $percent + 50, 100);
     }
 
     private function buildCart(array $items): array
@@ -248,7 +286,7 @@ final class ProcessPosSale
 
     private function salePoints(?Customer $customer, string $method, int $total): array
     {
-        if ($customer === null) {
+        if ($customer === null || $total === 0) {
             return [0, 0];
         }
 

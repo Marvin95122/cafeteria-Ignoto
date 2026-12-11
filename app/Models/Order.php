@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\Decimal;
 use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
@@ -9,6 +10,10 @@ class Order extends Model
     protected $fillable = [
         'user_id', 
         'cash_register_id',
+        'checkout_key',
+        'discount_percent',
+        'discount_amount',
+        'discount_authorized_by',
         'lifecycle_version',
         'customer_id',
         'customer_name', 
@@ -27,12 +32,33 @@ class Order extends Model
 
     protected $casts = [
         'cancelled_at' => 'datetime',
+        'discount_percent' => 'integer',
+        'discount_amount' => 'decimal:2',
         'cash_received' => 'decimal:2',
         'cash_change' => 'decimal:2',
         'points_earned' => 'integer',
         'points_used' => 'integer',
         'lifecycle_version' => 'integer',
     ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (Order $order) {
+            if ($order->isDirty(['total', 'discount_percent', 'discount_amount', 'discount_authorized_by', 'checkout_key'])) {
+                throw new \LogicException('El importe y el descuento de un ticket emitido son definitivos.');
+            }
+        });
+    }
+
+    public function subtotalBeforeDiscount(): string
+    {
+        return Decimal::format(Decimal::hundredths($this->total) + Decimal::hundredths($this->discount_amount));
+    }
+
+    public function discountAuthorizer()
+    {
+        return $this->belongsTo(User::class, 'discount_authorized_by');
+    }
 
     // Relación con el cajero
     public function user()

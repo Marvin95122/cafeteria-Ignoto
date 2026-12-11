@@ -69,7 +69,7 @@ class CashRegisterController extends Controller
     private function entries(CashRegister $register): array
     {
         return [
-            $register->orders()->with(['user', 'customer', 'canceller', 'items.product', 'items.consumptions', 'inventoryManifest',
+            $register->orders()->with(['user', 'discountAuthorizer', 'customer', 'canceller', 'items.product', 'items.consumptions', 'inventoryManifest',
                 'stateChanges.user', 'stateChanges.pointMovements', 'latestStateChange', 'refunds.requester', 'refunds.resolution.user'])
                 ->withExists([
                     'refunds as has_pending_refund' => fn ($query) => $query->pending(),

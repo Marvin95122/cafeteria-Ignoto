@@ -32,6 +32,11 @@ class User extends Authenticatable
         ];
     }
 
+    public function canDiscountOrders(): bool
+    {
+        return $this->active && in_array($this->role, ['admin', 'gerente'], true);
+    }
+
     public function orders()
     {
         return $this->hasMany(Order::class);

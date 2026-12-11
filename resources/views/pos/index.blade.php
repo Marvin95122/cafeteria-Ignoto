@@ -29,7 +29,7 @@
     </div>
 @endif
 
-<div id="pos-screen" class="pos-screen h-[calc(100vh-105px)] bg-stone-100 overflow-hidden">
+<div id="pos-screen" class="pos-screen h-full bg-stone-100 overflow-hidden">
 
 <meta name="csrf-token" content="{{ csrf_token() }}">
 
@@ -192,7 +192,7 @@
         </div>
 
         {{-- LISTA DEL CARRITO --}}
-        <div class="flex-1 min-h-[190px] bg-stone-50/40 border-b border-stone-100 relative overflow-hidden">
+        <div class="flex-1 min-h-[96px] bg-stone-50/40 border-b border-stone-100 relative overflow-hidden">
 
             <div id="empty-cart-msg"
                 class="absolute inset-0 flex flex-col items-center justify-center text-stone-400 text-xs italic text-center px-4">
@@ -211,20 +211,26 @@
         </div>
 
         {{-- ACCIONES DE COBRO --}}
-        <div class="flex-none p-2 space-y-1.5">
+        <div class="shrink min-h-0 overflow-y-auto p-2 space-y-1.5">
 
             {{-- TOTAL --}}
             <div class="bg-stone-900 rounded-xl px-4 py-2 text-white shadow-md">
-                <div class="flex justify-between items-center gap-4">
-                    <div>
-                        <p class="text-[10px] uppercase tracking-widest text-amber-200 font-bold">
-                            Total a pagar
-                        </p>
-
-                        <p class="text-[10px] text-stone-300 mt-0.5">
-                            Importe final.
-                        </p>
+                @if(auth()->user()->canDiscountOrders())
+                    <div id="discount-details" hidden class="mb-2 border-b border-white/20 pb-2 text-xs tabular-nums">
+                        <div class="flex justify-between"><span>Subtotal</span><span id="cart-subtotal"></span></div>
+                        <div class="mt-1 flex justify-between font-bold text-amber-200">
+                            <span id="cart-discount-label"></span><span id="cart-discount"></span>
+                        </div>
                     </div>
+                @endif
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                    @if(auth()->user()->canDiscountOrders())
+                        <button id="open-discount" type="button" aria-haspopup="dialog" aria-controls="discount-dialog" disabled
+                                class="min-h-11 rounded-xl bg-amber-200 px-3 text-xs font-black text-amber-950 hover:bg-white disabled:opacity-50">
+                            <span aria-hidden="true">%</span> Descuento
+                        </button>
+                    @endif
+                    <p class="text-[10px] uppercase tracking-wider text-amber-200 font-bold">Total a pagar</p>
 
                     <span class="text-xl font-black text-amber-300" id="cart-total">
                         $0.00
@@ -300,7 +306,7 @@
             </div>
 
             {{-- NOTA COMPACTA --}}
-            <div class="hidden xl:block bg-blue-50 border border-blue-100 rounded-xl px-3 py-1.5">
+            <div id="cash-note" class="hidden xl:block bg-blue-50 border border-blue-100 rounded-xl px-3 py-1.5">
                 <p class="text-[10px] text-blue-800 leading-snug">
                     <span class="font-black">Nota:</span>
                     en efectivo, el botón se activa al cubrir el total.
@@ -514,6 +520,10 @@
     </div>
 </div>
 
+@if(auth()->user()->canDiscountOrders())
+    @include('pos.discount-dialog')
+@endif
+
 <script>
     const productsDB = @js($products);
     const ingredientsDB = @js($ingredients);
@@ -527,6 +537,8 @@
     let currentSelectedProduct = null;
     let editingCartItemId = null;
     let currentPaymentMethod = 'efectivo';
+    let cartSubtotal = 0;
+    let discountPercent = 0;
     let globalCartTotal = 0;
     let currentCategoryFilter = 'all';
     let checkoutInProgress = false;
@@ -873,10 +885,32 @@
         }
     }
 
+    function discountCents(percent) {
+        return Math.floor((cartSubtotal * percent + 50) / 100);
+    }
+
+    function updateCartTotals() {
+        cartSubtotal = cart.reduce((sum, item) => sum + item.subtotal, 0);
+        if (!cart.length) discountPercent = 0;
+        const discount = discountCents(discountPercent);
+        globalCartTotal = cartSubtotal - discount;
+        const discountButton = document.getElementById('open-discount');
+        if (discountButton) {
+            discountButton.disabled = checkoutInProgress || !cart.length;
+            document.getElementById('discount-details').hidden = discountPercent === 0;
+            document.getElementById('cart-subtotal').textContent = `$${formatPrice(cartSubtotal)}`;
+            document.getElementById('cart-discount-label').textContent = `Descuento ${discountPercent}%`;
+            document.getElementById('cart-discount').textContent = `−$${formatPrice(discount)}`;
+        }
+        document.getElementById('cart-total').textContent = `$${formatPrice(globalCartTotal)}`;
+        document.getElementById('mobile-cart-total').textContent = `$${formatPrice(globalCartTotal)}`;
+        evaluatePointsPayment();
+        calculateChange();
+    }
+
     function renderCart() {
         const container = document.getElementById('cart-items-container');
         const emptyMsg = document.getElementById('empty-cart-msg');
-        globalCartTotal = 0; 
         container.innerHTML = '';
 
         const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -894,16 +928,10 @@
         if (cart.length === 0) {
             emptyMsg.classList.remove('hidden');
             emptyMsg.style.display = 'flex';
-            document.getElementById('cart-total').innerText = '$0.00';
-            const mobileTotalEmpty = document.getElementById('mobile-cart-total');
-            if (mobileTotalEmpty) {
-                mobileTotalEmpty.innerText = '$0.00';
-            }
         } else {
             emptyMsg.classList.add('hidden');
             emptyMsg.style.display = 'none';
             cart.forEach(item => {
-                globalCartTotal += item.subtotal;
                 let extrasHtml = item.extras.length > 0 ? `<p class="text-xs text-stone-400 mt-0.5">+ ${item.extras.map(e => escapeHtml(e.name)).join(', ')}</p>` : '';
                 const html = `
                     <div class="bg-white p-2.5 rounded-xl shadow-sm border border-stone-100 flex gap-2 animate-fade-in-down z-10">
@@ -922,14 +950,8 @@
                     </div>`;
                 container.insertAdjacentHTML('beforeend', html);
             });
-            document.getElementById('cart-total').innerText = `$${formatPrice(globalCartTotal)}`;
-            const mobileTotal = document.getElementById('mobile-cart-total');
-            if (mobileTotal) {
-                mobileTotal.innerText = `$${formatPrice(globalCartTotal)}`;
-            }
         }
-        evaluatePointsPayment();
-        calculateChange();
+        updateCartTotals();
         updateGridStock();
     }
 
@@ -949,8 +971,7 @@
         document.querySelectorAll('.payment-btn').forEach(btn => { btn.classList.remove('bg-amber-100', 'border-amber-500', 'text-amber-800'); btn.classList.add('bg-stone-50', 'border-stone-200', 'text-stone-500'); });
         const activeBtn = document.getElementById(`btn-${method}`);
         activeBtn.classList.remove('bg-stone-50', 'border-stone-200', 'text-stone-500'); activeBtn.classList.add('bg-amber-100', 'border-amber-500', 'text-amber-800');
-        const cashSection = document.getElementById('cash-payment-section');
-        if (method === 'efectivo') { cashSection.style.display = 'block'; } else { cashSection.style.display = 'none'; document.getElementById('cash-received').value = ''; }
+        if (method !== 'efectivo') document.getElementById('cash-received').value = '';
         calculateChange();
     }
 
@@ -959,8 +980,16 @@
         const changeLabel = document.getElementById('change-amount');
         const cashInput = document.getElementById('cash-received');
 
+        const free = cart.length > 0 && globalCartTotal === 0;
+        cashInput.disabled = free;
+        document.getElementById('cash-note').classList.toggle('xl:block', !free);
+        if (free) cashInput.value = '';
+        document.getElementById('cash-payment-section').hidden = free || currentPaymentMethod !== 'efectivo';
         checkoutBtn.disabled = checkoutInProgress || cart.length === 0;
-        if (cart.length === 0 || currentPaymentMethod !== 'efectivo') {
+        if (!checkoutInProgress) {
+            checkoutBtn.lastElementChild.textContent = free ? 'Registrar sin cobro' : 'Cobrar ticket';
+        }
+        if (free || cart.length === 0 || currentPaymentMethod !== 'efectivo') {
             changeLabel.innerText = '$0.00';
             changeLabel.className = 'text-base font-black text-stone-500';
             return;
@@ -986,6 +1015,7 @@
         btn.innerHTML = '<svg class="animate-spin h-5 w-5" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg><span>Cobrando...</span>';
 
         const payload = {
+            checkout_key: @js((string) \Illuminate\Support\Str::uuid()),
             cash_register_id: @js($activeRegister?->id ?: null),
             payment_method: currentPaymentMethod,
             customer_id: currentSelectedCustomer?.id ?? null,
@@ -995,8 +1025,9 @@
                 extras: item.extras.map(extra => ({ id: extra.id }))
             }))
         };
+        if (discountPercent > 0) payload.discount_percent = discountPercent;
         if (currentPaymentMethod === 'efectivo') {
-            payload.cash_received = document.getElementById('cash-received').value;
+            payload.cash_received = globalCartTotal === 0 ? '0.00' : document.getElementById('cash-received').value;
         }
 
         try {
@@ -1277,6 +1308,9 @@
     .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
     @keyframes fadeInDown { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
     .animate-fade-in-down { animation: fadeInDown 0.2s ease-out; }
+    @media (min-width: 1024px) {
+        #app-content > div { height: 100%; }
+    }
     @media (max-width: 1023px) {
         .pos-screen {
             height: auto !important;
