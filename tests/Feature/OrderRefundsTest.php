@@ -125,10 +125,10 @@ class OrderRefundsTest extends TestCase
         ])->assertOk()->json('order_id');
         $order = Order::findOrFail($id);
         $before = CashRegisterTotals::for($this->register)['expected_cash'];
-        $this->assertSame(75, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(75, $ingredient->fresh()->current_quantity);
 
         $this->cancel($order, ['action_type' => 'merma', 'payout_register_id' => $this->register->id])->assertOk();
-        $this->assertSame(75, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(75, $ingredient->fresh()->current_quantity);
         $this->assertDatabaseCount('inventory_movements', 1);
         $this->assertDatabaseHas('order_state_changes', [
             'order_id' => $id, 'inventory_action' => 'merma', 'operation' => 'cancelacion', 'user_id' => $this->admin->id,
@@ -191,11 +191,11 @@ class OrderRefundsTest extends TestCase
     {
         $order = $this->sell('efectivo');
         Exceptions::fake();
-        DB::unprepared("CREATE TEMP TRIGGER test_failed_cash BEFORE UPDATE OF expected_amount ON cash_registers BEGIN SELECT RAISE(ABORT, 'test_cash_write'); END");
+        $this->failWrite('test_failed_cash', 'UPDATE OF expected_amount', 'cash_registers', 'test_cash_write');
         try {
             $this->cancel($order, ['payout_register_id' => $this->register->id])->assertInternalServerError();
         } finally {
-            DB::unprepared('DROP TRIGGER test_failed_cash');
+            DB::unprepared('DROP TRIGGER test_failed_cash'.(DB::getDriverName() === 'pgsql' ? ' ON cash_registers' : ''));
         }
         $this->assertSame('completado', $order->fresh()->status);
         $this->assertSame(5, $order->items()->sole()->product->stock);
@@ -221,7 +221,7 @@ class OrderRefundsTest extends TestCase
         $this->assertSame('reactivacion', $record->fresh()->display_type);
         $this->get(route('inventory_movements.index', ['type' => 'reactivacion']))->assertOk()->assertSee('data-movement="'.$record->id.'"', false);
         $this->get(route('inventory_movements.index', ['type' => 'venta']))->assertOk()->assertDontSee('data-movement="'.$record->id.'"', false);
-        $this->assertSame(90, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(90, $ingredient->fresh()->current_quantity);
         $this->assertDatabaseCount('order_refunds', 0);
     }
 

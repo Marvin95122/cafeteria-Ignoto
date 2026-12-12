@@ -129,14 +129,14 @@ class CashRegisterIntegrityTest extends TestCase
         $items = [['ingredient_id' => $ingredient->id, 'quantity' => 20, 'input_unit' => 'g', 'cost' => '3.25']];
         $this->post(route('inventory_movements.store_bulk'), ['items' => $items, 'register_expense' => '1'])
             ->assertRedirectToRoute('inventory_movements.index');
-        $this->assertSame(40, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(40, $ingredient->fresh()->current_quantity);
         $this->assertNull($this->register->fresh()->actual_amount);
         $this->assertDatabaseHas('expenses', ['cash_register_id' => $this->register->id, 'amount' => '3.25', 'status' => 'activo']);
 
         $this->postJson(route('cash_registers.close'), ['cash_register_id' => $this->register->id, 'actual_amount' => 0])->assertOk();
         $this->assertSame('-3.25', $this->register->fresh()->closing_snapshot['expected_amount']);
         $this->postJson(route('inventory_movements.store_bulk'), ['items' => $items, 'register_expense' => true])->assertUnprocessable();
-        $this->assertSame(40, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(40, $ingredient->fresh()->current_quantity);
         $this->assertDatabaseCount('expenses', 1);
     }
 

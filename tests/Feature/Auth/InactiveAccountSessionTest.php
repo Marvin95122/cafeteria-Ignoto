@@ -70,7 +70,7 @@ class InactiveAccountSessionTest extends TestCase
         $this->assertSessionRevoked($session);
         $this->assertNoSale();
         $this->assertDatabaseCount('vip_point_movements', 0);
-        $this->assertSame(100, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(100, $ingredient->fresh()->current_quantity);
         $this->assertSame(30, $customer->fresh()->points);
 
         $session['user']->update(['active' => true]);
@@ -112,7 +112,7 @@ class InactiveAccountSessionTest extends TestCase
         $this->assertDatabaseHas('orders', ['user_id' => $session['user']->id, 'status' => 'completado']);
         $this->assertDatabaseCount('inventory_movements', 1);
         $this->assertDatabaseCount('vip_point_movements', 1);
-        $this->assertSame(90, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(90, $ingredient->fresh()->current_quantity);
         $this->assertSame(20, $customer->fresh()->points);
     }
 

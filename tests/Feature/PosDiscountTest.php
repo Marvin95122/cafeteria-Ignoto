@@ -60,7 +60,7 @@ class PosDiscountTest extends TestCase
         $this->assertSame($this->admin->id, $order->discount_authorized_by);
         $this->assertSame('8.48', $order->discount_amount);
         $this->assertSame(31, $vip->fresh()->points);
-        $this->assertSame(10, $lemon->fresh()->current_quantity);
+        $this->assertDecimalSame(10, $lemon->fresh()->current_quantity);
         $this->assertDatabaseHas('order_items', ['quantity' => 2, 'unit_price' => 8.15, 'subtotal' => 20.10]);
         $this->assertSame('19.77', CashRegisterTotals::for($this->register)['expected_cash']);
         $this->get(route('pos.ticket', [$order, 'reprint' => 1, 'discount_percent' => 100]))
@@ -69,7 +69,7 @@ class PosDiscountTest extends TestCase
         $this->cancel($order)->assertOk();
         $this->cancel($order)->assertUnprocessable();
         $this->assertSame(6, $water->fresh()->stock);
-        $this->assertSame(20, $lemon->fresh()->current_quantity);
+        $this->assertDecimalSame(20, $lemon->fresh()->current_quantity);
         $this->assertSame(30, $vip->fresh()->points);
         $this->assertDatabaseHas('order_refund_resolutions', ['confirmed_cents' => 1977]);
         $this->assertDatabaseHas('expenses', ['amount' => '19.77']);

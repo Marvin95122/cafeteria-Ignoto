@@ -50,9 +50,9 @@ class OrderLifecycleTest extends TestCase
             $this->line($water, 2),
             $this->line($water),
         ]);
-        $this->assertSame(25, $milk->fresh()->current_quantity);
-        $this->assertSame(50, $coffee->fresh()->current_quantity);
-        $this->assertSame(15.5, $cocoa->fresh()->current_quantity);
+        $this->assertDecimalSame(25, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(50, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(15.5, $cocoa->fresh()->current_quantity);
         $this->assertSame(3, $water->fresh()->stock);
         $lineBefore = $order->items()->first()->toArray();
 
@@ -63,9 +63,9 @@ class OrderLifecycleTest extends TestCase
         $water->update(['name' => 'Agua renombrada']);
 
         $this->cancel($order, fromCut: false)->assertOk();
-        $this->assertSame(200, $milk->fresh()->current_quantity);
-        $this->assertSame(60, $coffee->fresh()->current_quantity);
-        $this->assertSame(20, $cocoa->fresh()->current_quantity);
+        $this->assertDecimalSame(200, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(60, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(20, $cocoa->fresh()->current_quantity);
         $this->assertSame(6, $water->fresh()->stock);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'devolucion', 'ingredient_id' => $milk->id, 'quantity' => 175]);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'devolucion', 'ingredient_id' => $coffee->id, 'quantity' => 10]);
@@ -73,9 +73,9 @@ class OrderLifecycleTest extends TestCase
         $this->assertSame([['product_id' => $water->id, 'delta' => 3, 'before' => 3, 'after' => 6]], $order->stateChanges()->first()->manual_movements);
 
         $this->restore($order, 1)->assertOk();
-        $this->assertSame(25, $milk->fresh()->current_quantity);
-        $this->assertSame(50, $coffee->fresh()->current_quantity);
-        $this->assertSame(15.5, $cocoa->fresh()->current_quantity);
+        $this->assertDecimalSame(25, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(50, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(15.5, $cocoa->fresh()->current_quantity);
         $this->assertSame(3, $water->fresh()->stock);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'reactivacion', 'ingredient_id' => $milk->id, 'quantity' => 175]);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'reactivacion', 'ingredient_id' => $cocoa->id, 'quantity' => '4.50']);
@@ -84,7 +84,7 @@ class OrderLifecycleTest extends TestCase
         $this->assertSame($this->register->id, $order->fresh()->cash_register_id);
 
         $this->cancel($order, version: 2)->assertOk();
-        $this->assertSame(200, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(200, $milk->fresh()->current_quantity);
         $this->assertSame(6, $water->fresh()->stock);
     }
 
@@ -111,7 +111,7 @@ class OrderLifecycleTest extends TestCase
         $this->restore($order, 1)->assertOk();
         $this->assertSame($afterSale, $customer->fresh()->points);
         $this->restore($order, 1)->assertUnprocessable();
-        $this->assertSame(0, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(0, $coffee->fresh()->current_quantity);
         $this->assertSame(0, $water->fresh()->stock);
         $this->assertDatabaseCount('inventory_movements', 1);
         $this->assertDatabaseCount('order_state_changes', 2);
@@ -168,7 +168,7 @@ class OrderLifecycleTest extends TestCase
 
         $this->restore($order, 1)->assertUnprocessable()->assertJsonValidationErrors('inventario');
         $this->assertSame(3, $water->fresh()->stock);
-        $this->assertSame(0, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(0, $milk->fresh()->current_quantity);
         $this->assertSame('cancelado', $order->fresh()->status);
         $this->assertDatabaseCount('order_state_changes', 1);
         $this->assertDatabaseCount('inventory_movements', 3);
@@ -184,7 +184,7 @@ class OrderLifecycleTest extends TestCase
 
         $this->cancel($order)->assertUnprocessable()->assertJsonValidationErrors('inventario');
         $this->assertSame(5, $water->fresh()->stock);
-        $this->assertSame(20, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(20, $milk->fresh()->current_quantity);
         $milk->update(['unit' => 'ml']);
         $water->update(['use_dynamic_stock' => true]);
         $this->cancel($order)->assertUnprocessable()->assertJsonValidationErrors('inventario');
@@ -281,11 +281,11 @@ class OrderLifecycleTest extends TestCase
         $product = $this->manualProduct(6, '10.00');
         $extra = $this->extra($product, [$coffee->id => 10], '0.00');
         $order = $this->sell([$this->line($product, 1, [['id' => $extra->id]])], ['payment_method' => 'puntos', 'customer_id' => $customer->id]);
-        DB::unprepared("CREATE TEMP TRIGGER rollback_corte BEFORE UPDATE OF expected_amount ON cash_registers BEGIN SELECT RAISE(ABORT, 'test_abort_corte'); END");
+        $this->failWrite('rollback_corte', 'UPDATE OF expected_amount', 'cash_registers', 'test_abort_corte');
 
         $this->cancel($order)->assertStatus(500)->assertDontSee('test_abort_corte')->assertDontSee('SQLSTATE');
         Exceptions::assertReported(QueryException::class);
-        $this->assertSame(15, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(15, $coffee->fresh()->current_quantity);
         $this->assertSame(5, $product->fresh()->stock);
         $this->assertSame(0, $customer->fresh()->points);
         $this->assertSame('completado', $order->fresh()->status);
@@ -329,10 +329,10 @@ class OrderLifecycleTest extends TestCase
         $this->delete(route('ingredients.force-delete', $coffee))->assertRedirect()->assertSessionHas('error');
         foreach ([$product, $coffee, $this->category, $this->admin] as $record) {
             try {
-                $record->delete();
+                DB::transaction(fn () => $record->delete());
                 $this->fail('Se permitió eliminar un registro asociado a ventas.');
             } catch (QueryException $exception) {
-                $this->assertSame('23000', $exception->getCode());
+                $this->assertSame(DB::getDriverName() === 'pgsql' ? '23503' : '23000', $exception->getCode());
             }
         }
 

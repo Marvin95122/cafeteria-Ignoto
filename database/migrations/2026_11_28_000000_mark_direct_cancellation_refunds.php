@@ -22,10 +22,8 @@ return new class extends Migration
                 throw new RuntimeException('Conserva la procedencia de los desembolsos registrados al cancelar tickets.');
             }
 
-            Schema::table('order_refunds', function (Blueprint $table) {
-                $table->dropUnique('order_refunds_direct_order_unique');
-                $table->dropColumn('source');
-            });
+            DB::statement('DROP INDEX order_refunds_direct_order_unique');
+            Schema::table('order_refunds', fn (Blueprint $table) => $table->dropColumn('source'));
         });
     }
 };
