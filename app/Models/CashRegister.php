@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class CashRegister extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'user_id',
         'closed_by',

@@ -11,6 +11,7 @@ use App\Support\CashAuthorization;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -32,12 +33,13 @@ class CashRegisterController extends Controller
             $stats = CashRegisterTotals::for($activeRegister, $orders, $expenses);
         }
         $statusFilter = $request->input('status', 'cerrada');
+        $request->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d']);
         $from = $request->input('from');
         $to = $request->input('to');
         $history = CashRegister::with(['user', 'closedBy'])->latest('opened_at')
             ->when(in_array($statusFilter, ['abierta', 'cerrada'], true), fn ($query) => $query->where('status', $statusFilter))
-            ->when($from, fn ($query) => $query->whereDate('opened_at', '>=', $from))
-            ->when($to, fn ($query) => $query->whereDate('opened_at', '<=', $to))
+            ->when($from, fn ($query) => $query->where('opened_at', '>=', $request->date('from')->startOfDay()->utc()))
+            ->when($to, fn ($query) => $query->where('opened_at', '<=', $request->date('to')->endOfDay()->utc()))
             ->paginate(10)->withQueryString();
 
         $unassigned = $request->user()->role === 'admin'
@@ -89,9 +91,16 @@ class CashRegisterController extends Controller
                     throw ValidationException::withMessages(['caja' => 'Ya existe una caja abierta.']);
                 }
 
-                CashRegister::create($data + [
-                    'user_id' => $request->user()->id, 'status' => 'abierta', 'opened_at' => now(),
-                ]);
+                try {
+                    CashRegister::create($data + [
+                        'user_id' => $request->user()->id, 'status' => 'abierta', 'opened_at' => now(),
+                    ]);
+                } catch (UniqueConstraintViolationException $exception) {
+                    if (! str_contains($exception->getMessage(), 'cash_registers_single_open')) {
+                        throw $exception;
+                    }
+                    throw ValidationException::withMessages(['caja' => 'Otro usuario ya abrió la caja. Actualiza la pantalla.']);
+                }
             });
         }, 'Caja abierta correctamente.');
     }

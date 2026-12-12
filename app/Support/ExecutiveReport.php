@@ -2,8 +2,6 @@
 
 namespace App\Support;
 
-use Carbon\Carbon;
-
 final class ExecutiveReport
 {
     public const SALES_PROFIT_LABEL = 'Utilidad operativa estimada de todo el periodo';
@@ -79,7 +77,7 @@ final class ExecutiveReport
 
         $presentation = [
             'generatedBy' => $author,
-            'generatedAt' => Carbon::now('America/Mexico_City')->format('d/m/Y H:i T'),
+            'generatedAt' => now()->format('d/m/Y H:i T'),
             'filterSummary' => $filters,
             'comparisonPeriod' => $previousLabel,
             'comparisonRows' => $entries,

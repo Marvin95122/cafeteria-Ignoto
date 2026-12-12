@@ -24,12 +24,12 @@ return new class extends Migration
             });
             DB::table('customers')->update([
                 'points_opening_balance' => DB::raw('points'),
-                'points_opening_at' => now(),
+                'points_opening_at' => now()->utc(),
             ]);
 
             // SQLite recompone la tabla en change(). Restaurar el predicado
             // explícitamente conserva la unicidad de las ventas y sus reversiones.
-            Schema::table('vip_point_movements', fn (Blueprint $table) => $table->dropUnique(self::SALE_INDEX));
+            DB::statement('DROP INDEX '.self::SALE_INDEX);
             Schema::table('vip_point_movements', function (Blueprint $table) {
                 $table->foreignId('order_id')->nullable()->change();
                 $table->unsignedInteger('balance_before')->nullable();
@@ -50,7 +50,7 @@ return new class extends Migration
                 throw new RuntimeException('La reversión eliminaría manifiestos de ventas. Conserva el historial y revierte solo sobre una copia de pruebas.');
             }
 
-            Schema::table('vip_point_movements', fn (Blueprint $table) => $table->dropUnique(self::SALE_INDEX));
+            DB::statement('DROP INDEX '.self::SALE_INDEX);
             Schema::table('vip_point_movements', fn (Blueprint $table) => $table->foreignId('order_id')->change());
             Schema::table('vip_point_movements', fn (Blueprint $table) => $table->dropColumn(['balance_before', 'balance_after']));
             $this->restoreSaleIndex();

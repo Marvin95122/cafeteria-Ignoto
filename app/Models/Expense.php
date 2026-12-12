@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Expense extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'user_id',
         'cash_register_id',

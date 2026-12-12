@@ -79,7 +79,7 @@ final class ChangeOrderState
                     'cancellation_action' => $restore ? null : $action,
                     'cancellation_reason' => $restore ? null : $reason,
                     'cancelled_by' => $restore ? null : $actor->id,
-                    'cancelled_at' => $restore ? null : now(),
+                    'cancelled_at' => $restore ? null : now()->utc(),
                 ]);
             if (! $changed) {
                 $this->reject('El ticket ya cambió de estado. Actualiza el corte antes de continuar.');

@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'user_id', 
         'cash_register_id',
@@ -48,6 +50,20 @@ class Order extends Model
                 throw new \LogicException('El importe y el descuento de un ticket emitido son definitivos.');
             }
         });
+    }
+
+    public function hasDiscount(): bool
+    {
+        return $this->discount_percent > 0 || Decimal::hundredths($this->discount_amount) > 0;
+    }
+
+    public function discountLabel(): string
+    {
+        if (! $this->hasDiscount()) {
+            return '';
+        }
+
+        return $this->discount_percent > 0 ? "Descuento {$this->discount_percent}%" : 'Descuento fijo';
     }
 
     public function subtotalBeforeDiscount(): string

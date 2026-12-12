@@ -253,9 +253,9 @@
 
                             <td class="px-5 py-4 text-right font-black {{ $order->status === 'cancelado' ? 'text-red-600 line-through' : 'text-stone-800' }}">
                                 ${{ number_format($order->total, 2) }}
-                                @if($order->discount_percent)
+                                @if($order->hasDiscount())
                                     <br><small>Subtotal ${{ number_format($order->subtotalBeforeDiscount(), 2) }}
-                                    · Descuento {{ $order->discount_percent }}% (−${{ number_format($order->discount_amount, 2) }})</small>
+                                    · {{ $order->discountLabel() }} (−${{ number_format($order->discount_amount, 2) }})</small>
                                 @endif
                             </td>
 

@@ -28,7 +28,7 @@
         }
 
         .ticket {
-            width: 300px;
+            width: min(300px, 100%);
             background: #fff;
             padding: 12px;
             border-radius: 8px;
@@ -43,26 +43,12 @@
         .xs { font-size: 9px; }
         .muted { color: #555; }
 
-        .logo-circle {
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            overflow: hidden;
-            background: #fff;
-            border: 1px solid #ddd;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 7px auto;
-        }
-
-        .logo-circle img {
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            object-position: center;
+        .ticket-logo {
             display: block;
-            filter: grayscale(100%) contrast(115%);
+            width: 152px;
+            max-width: 100%;
+            height: auto;
+            margin: 0 auto 7px;
         }
 
         .brand-title {
@@ -205,7 +191,7 @@
             }
 
             .ticket {
-                width: 72mm;
+                width: min(72mm, 100%);
                 margin: 0 auto;
                 padding: 0;
                 border-radius: 0;
@@ -217,7 +203,7 @@
             }
 
             @page {
-                size: 80mm auto;
+                size: auto;
                 margin: 4mm;
             }
         }
@@ -229,11 +215,7 @@
     <div class="ticket">
 
         {{-- LOGO --}}
-        <div class="logo-circle">
-            <img src="{{ asset('img/logo-cafeteria.png') }}"
-                alt="Logo Ignoto Café"
-                onerror="this.src='{{ asset('images/logo-cafeteria.png') }}'">
-        </div>
+        <img class="ticket-logo" src="{{ asset(config('ignoto.logo')) }}" alt="IGNOTO Café de especialidad">
 
         {{-- ENCABEZADO --}}
         <div class="text-center">
@@ -362,13 +344,13 @@
 
         {{-- TOTALES --}}
         <table class="totals">
-            @if($order->discount_percent)
+            @if($order->hasDiscount())
                 <tr>
                     <td>Subtotal:</td>
                     <td class="text-right">${{ number_format($order->subtotalBeforeDiscount(), 2) }}</td>
                 </tr>
                 <tr>
-                    <td>Descuento {{ $order->discount_percent }}%:</td>
+                    <td>{{ $order->discountLabel() }}:</td>
                     <td class="text-right">−${{ number_format($order->discount_amount, 2) }}</td>
                 </tr>
             @endif

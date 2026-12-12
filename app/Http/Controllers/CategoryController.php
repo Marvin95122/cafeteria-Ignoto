@@ -13,7 +13,7 @@ class CategoryController extends Controller
             ->orderBy('name');
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->whereLike('name', '%' . $request->search . '%');
         }
 
         if ($request->filled('status')) {

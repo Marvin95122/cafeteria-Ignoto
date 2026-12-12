@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class OrderRefund extends Model
 {
+    use UsesUtcTimestamps;
+
     public const UPDATED_AT = null;
 
     protected $fillable = ['order_state_change_id', 'requested_by', 'request_key', 'requested_cents', 'method', 'reason', 'source'];

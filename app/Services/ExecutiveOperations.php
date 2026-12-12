@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\VipPointMovement;
+use App\Support\BusinessTime;
 use Illuminate\Support\Facades\DB;
 
 final class ExecutiveOperations
@@ -221,7 +222,7 @@ final class ExecutiveOperations
 
     private function dates(array $range): array
     {
-        return [$range['startDate'], $range['endDate']];
+        return BusinessTime::range($range['startDate'], $range['endDate']);
     }
 
     private function metric(string $label, int|float|null $value, string $unit, string $note, bool $periodic = true): array

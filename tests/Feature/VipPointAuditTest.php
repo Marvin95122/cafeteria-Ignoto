@@ -111,7 +111,7 @@ class VipPointAuditTest extends TestCase
     {
         Exceptions::fake();
         $customer = $this->customer(5);
-        DB::unprepared("CREATE TEMP TRIGGER reject_vip_test BEFORE INSERT ON vip_point_movements BEGIN SELECT RAISE(ABORT, 'test_vip_ledger'); END");
+        $this->failWrite('reject_vip_test', 'INSERT', 'vip_point_movements', 'test_vip_ledger');
 
         $this->putJson(route('vip.customer.update', $customer), $this->data($customer, 9))->assertServerError()->assertDontSee('test_vip_ledger');
         $this->createCustomer(12, 'Movimiento ficticio')->assertServerError();

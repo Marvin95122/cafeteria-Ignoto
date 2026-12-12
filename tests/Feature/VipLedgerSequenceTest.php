@@ -52,6 +52,10 @@ class VipLedgerSequenceTest extends TestCase
         $entries = DB::table('vip_point_movements');
         $middle = (clone $entries)->where('id', $first->id);
         $tail = (clone $entries)->where('id', $last->id);
+        // Reproducir datos heredados inválidos dentro de la transacción de la prueba.
+        if (DB::getDriverName() === 'pgsql' && in_array($case, ['fracción', 'desborde'], true)) {
+            DB::statement('ALTER TABLE vip_point_movements ALTER COLUMN points TYPE NUMERIC, ALTER COLUMN balance_after TYPE NUMERIC');
+        }
         switch ($case) {
             case 'previo': $middle->update(['balance_before' => 19]); break;
             case 'posterior': $middle->update(['balance_after' => 24]); break;

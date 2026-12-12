@@ -56,10 +56,12 @@ class PosController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'required|string|max:255|unique:customers,phone',
+            'earn_points' => 'sometimes|boolean',
         ]);
 
         try {
-            $customer = VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id);
+            $customer = VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id,
+                earnPoints: $request->boolean('earn_points', true));
 
             return response()->json(['success' => true, 'customer' => $customer]);
         } catch (ValidationException|ConflictHttpException $exception) {
@@ -76,6 +78,7 @@ class PosController extends Controller
         try {
             $data = $request->validate([
                 'discount_percent' => 'sometimes|required|integer:strict|between:0,100',
+                'discount_fixed' => ['sometimes', 'required', 'prohibits:discount_percent', Decimal::rule()],
                 'checkout_key' => 'sometimes|required|uuid',
                 'order_id' => 'prohibited',
                 'cash_register_id' => 'sometimes|required|integer|min:1',
@@ -90,6 +93,8 @@ class PosController extends Controller
                 'items.*.extras.*' => 'required|array',
                 'items.*.extras.*.id' => 'required|integer|min:1',
             ], [
+                'discount_fixed.prohibits' => 'Selecciona una sola modalidad de descuento.',
+                'discount_fixed.required' => 'Indica el importe del descuento.',
                 'discount_percent.*' => 'Indica un porcentaje entero entre 0 y 100.',
                 'payment_method.*' => 'Selecciona un método de pago válido.',
                 'customer_id.*' => 'Selecciona un cliente VIP válido para este cobro.',

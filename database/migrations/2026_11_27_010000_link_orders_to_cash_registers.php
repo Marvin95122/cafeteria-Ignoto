@@ -7,7 +7,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement('ALTER TABLE orders ADD COLUMN cash_register_id INTEGER REFERENCES cash_registers(id) ON DELETE RESTRICT');
+        DB::statement('ALTER TABLE orders ADD COLUMN cash_register_id BIGINT REFERENCES cash_registers(id) ON DELETE RESTRICT');
         DB::statement('CREATE INDEX orders_cash_register_id_index ON orders(cash_register_id)');
         DB::statement('ALTER TABLE cash_registers ADD COLUMN closing_snapshot TEXT');
 
@@ -23,7 +23,7 @@ return new class extends Migration
                     OR (cash_registers.status = 'abierta' AND cash_registers.closed_at IS NULL AND orders.created_at <= ?)
                   )
             )
-            SQL, [now()->toDateTimeString()]);
+            SQL, [now()->utc()->toDateTimeString()]);
 
         DB::table('cash_registers')->where('status', 'cerrada')->chunkById(200, function ($registers) {
             foreach ($registers as $register) {
@@ -41,6 +41,23 @@ return new class extends Migration
                 ]);
             }
         });
+
+        if (DB::getDriverName() === 'pgsql') {
+            DB::unprepared(<<<'SQL'
+                CREATE UNIQUE INDEX cash_registers_single_open ON cash_registers(status) WHERE status = 'abierta';
+                CREATE OR REPLACE FUNCTION preserve_closing_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'El cierre original se conserva';
+                END;
+                $$;
+                CREATE TRIGGER cash_registers_preserve_snapshot
+                BEFORE UPDATE OF closing_snapshot ON cash_registers FOR EACH ROW
+                WHEN (OLD.closing_snapshot IS NOT NULL AND NEW.closing_snapshot IS DISTINCT FROM OLD.closing_snapshot)
+                EXECUTE FUNCTION preserve_closing_snapshot();
+                SQL);
+
+            return;
+        }
 
         // Impide aperturas nuevas duplicadas. Si una base antigua ya trae
         // varias abiertas, conserva cada una para su cierre administrativo.
@@ -62,9 +79,15 @@ return new class extends Migration
 
     public function down(): void
     {
-        DB::statement('DROP TRIGGER cash_registers_preserve_snapshot');
-        DB::statement('DROP TRIGGER cash_registers_single_open_update');
-        DB::statement('DROP TRIGGER cash_registers_single_open_insert');
+        if (DB::getDriverName() === 'pgsql') {
+            DB::statement('DROP TRIGGER cash_registers_preserve_snapshot ON cash_registers');
+            DB::statement('DROP FUNCTION preserve_closing_snapshot()');
+            DB::statement('DROP INDEX cash_registers_single_open');
+        } else {
+            DB::statement('DROP TRIGGER cash_registers_preserve_snapshot');
+            DB::statement('DROP TRIGGER cash_registers_single_open_update');
+            DB::statement('DROP TRIGGER cash_registers_single_open_insert');
+        }
         DB::statement('DROP INDEX orders_cash_register_id_index');
         DB::statement('ALTER TABLE orders DROP COLUMN cash_register_id');
         DB::statement('ALTER TABLE cash_registers DROP COLUMN closing_snapshot');

@@ -5,11 +5,12 @@
     showCreateModal: false,
     showEditModal: false,
     createPoints: 0,
-    editForm: { id: '', name: '', phone: '', points: 0, pointsBefore: 0, version: 0, active: true, opening: 0, movements: [] },
+    editForm: { id: '', name: '', phone: '', points: 0, pointsBefore: 0, version: 0, active: true, earnPoints: true, opening: 0, movements: [] },
     openEdit(customer) {
         this.editForm = {
             id: customer.id, name: customer.name, phone: customer.phone, points: customer.points,
             pointsBefore: customer.points, version: customer.points_version, active: Boolean(customer.active),
+            earnPoints: customer.earn_points,
             opening: customer.points_opening_balance, movements: customer.point_movements || []
         };
         this.showEditModal = true;
@@ -599,6 +600,13 @@
                     </span>
                 </div>
 
+                <label class="flex items-center gap-3 rounded-lg border border-stone-200 px-3 py-3 cursor-pointer">
+                    <input type="hidden" name="earn_points" value="0">
+                    <input type="checkbox" name="earn_points" value="1" checked
+                           class="h-5 w-5 shrink-0 rounded border-stone-300 text-amber-700 focus:ring-amber-600">
+                    <span class="text-sm font-bold text-stone-700">Generar puntos por compras</span>
+                </label>
+
                 <div x-show="Number(createPoints) > 0">
                     <label for="vip-opening-reason" class="mb-1 block text-xs font-bold text-stone-700">Motivo</label>
                     <textarea id="vip-opening-reason" name="points_reason" rows="2" minlength="5" maxlength="255"
@@ -717,6 +725,13 @@
                     </span>
                 </label>
 
+                <label class="flex items-center gap-3 rounded-lg border border-stone-200 px-3 py-3 cursor-pointer">
+                    <input type="hidden" name="earn_points" value="0">
+                    <input type="checkbox" name="earn_points" value="1" x-model="editForm.earnPoints"
+                           class="h-5 w-5 shrink-0 rounded border-stone-300 text-amber-700 focus:ring-amber-600">
+                    <span class="text-sm font-bold text-stone-700">Generar puntos por compras</span>
+                </label>
+
                 <details class="rounded-lg border border-stone-200 p-3 text-xs text-stone-700">
                     <summary class="cursor-pointer font-bold text-amber-900">Movimientos recientes</summary>
                     <a class="mt-2 inline-flex min-h-9 items-center font-bold text-amber-800 underline" :href="'{{ url('vip-management/customer') }}/' + editForm.id + '/movimientos'">Ver historial de puntos</a>
@@ -730,7 +745,7 @@
                                 <p x-show="movement.legacy">Anterior a la apertura de la bitácora.</p>
                                 <p x-show="!movement.legacy && (movement.balance_before === null || movement.balance_after === null)">Movimiento incompleto. Requiere revisión.</p>
                                 <p x-text="movement.reason"></p>
-                                <p x-text="(movement.user?.name || 'Usuario registrado') + ' · ' + new Date(movement.created_at).toLocaleString('es-MX')"></p>
+                                <p x-text="(movement.user?.name || 'Usuario registrado') + ' · ' + new Date(movement.created_at).toLocaleString('es-MX', { timeZone: @js(config('app.timezone')) })"></p>
                             </li>
                         </template>
                     </ul>

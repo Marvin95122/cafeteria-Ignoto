@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class OrderRefundResolution extends Model
 {
+    use UsesUtcTimestamps;
+
     public const UPDATED_AT = null;
 
     protected $primaryKey = 'order_refund_id';

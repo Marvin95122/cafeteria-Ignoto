@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Product extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'name',
         'category_id',

@@ -21,7 +21,7 @@ class ProductController extends Controller
         $query = Product::with(['category', 'ingredients', 'extras'])->latest();
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->whereLike('name', '%' . $request->search . '%');
         }
 
         if ($request->filled('category_id')) {
