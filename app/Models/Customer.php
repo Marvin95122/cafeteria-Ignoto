@@ -19,9 +19,11 @@ class Customer extends Model
         'name',
         'phone',
         'active',
+        'earn_points',
     ];
 
     protected $casts = [
+        'earn_points' => 'boolean',
         'points' => 'integer',
         'points_opening_balance' => 'integer',
         'points_opening_at' => 'datetime',

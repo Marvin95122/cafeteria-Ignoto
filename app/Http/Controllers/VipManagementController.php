@@ -112,11 +112,12 @@ class VipManagementController extends Controller
             'name' => 'required|string|max:255',
             'phone' => 'required|string|max:255|unique:customers,phone',
             'points' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
+            'earn_points' => 'sometimes|boolean',
             'points_reason' => 'nullable|string|max:255',
         ]);
 
         VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id,
-            (int) $data['points'], $data['points_reason'] ?? null);
+            (int) $data['points'], $data['points_reason'] ?? null, $request->boolean('earn_points', true));
 
         return redirect()
             ->route('vip.index')
@@ -133,6 +134,7 @@ class VipManagementController extends Controller
             'points' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
             'points_before' => 'required|integer|min:0|max:'.Customer::MAX_POINTS,
             'points_version' => 'nullable|integer|min:0',
+            'earn_points' => 'sometimes|boolean',
             'points_reason' => 'nullable|string|max:255',
         ]);
 
@@ -141,7 +143,12 @@ class VipManagementController extends Controller
             VipPointLedger::adjust($customer, $request->user()->id, (int) $data['points_before'],
                 (int) $data['points'], isset($data['points_version']) ? (int) $data['points_version'] : null, $data['points_reason'] ?? null);
 
-            $customer->update(['name' => $data['name'], 'phone' => $data['phone'], 'active' => $request->has('active')]);
+            $customer->update([
+                'name' => $data['name'],
+                'phone' => $data['phone'],
+                'active' => $request->has('active'),
+                'earn_points' => $request->boolean('earn_points', $customer->earn_points),
+            ]);
         });
 
         return redirect()

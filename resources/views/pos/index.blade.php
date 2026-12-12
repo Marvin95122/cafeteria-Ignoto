@@ -1257,6 +1257,10 @@
             html: `
                 <input id="swal-cust-name" class="w-full border-stone-300 rounded-lg mb-3 px-3 py-2 text-sm focus:border-amber-500" placeholder="Nombre completo..." required>
                 <input id="swal-cust-phone" type="tel" class="w-full border-stone-300 rounded-lg px-3 py-2 text-sm focus:border-amber-500" placeholder="Teléfono (10 dígitos)..." required>
+                <label class="mt-3 flex items-center gap-2 text-sm font-bold">
+                    <input id="swal-cust-earn" type="checkbox" checked class="h-5 w-5 rounded text-amber-700">
+                    Generar puntos por compras
+                </label>
             `,
             focusConfirm: false,
             showCancelButton: true,
@@ -1269,7 +1273,7 @@
                 if (!name || !phone) {
                     Swal.showValidationMessage('Por favor completa ambos campos');
                 }
-                return { name, phone };
+                return { name, phone, earn_points: document.getElementById('swal-cust-earn').checked };
             }
         }).then(async (result) => {
             if (result.isConfirmed) {

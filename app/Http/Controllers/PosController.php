@@ -56,10 +56,12 @@ class PosController extends Controller
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'required|string|max:255|unique:customers,phone',
+            'earn_points' => 'sometimes|boolean',
         ]);
 
         try {
-            $customer = VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id);
+            $customer = VipPointLedger::openCustomer($data['name'], $data['phone'], $request->user()->id,
+                earnPoints: $request->boolean('earn_points', true));
 
             return response()->json(['success' => true, 'customer' => $customer]);
         } catch (ValidationException|ConflictHttpException $exception) {

@@ -304,6 +304,10 @@ final class ProcessPosSale
             return [0, $used];
         }
 
+        if (! $customer->earn_points) {
+            return [0, 0];
+        }
+
         $threshold = Decimal::hundredths(Setting::where('key', 'vip_money_for_point')->value('value') ?? '10');
         if ($threshold === null || $threshold < 100) {
             $this->reject('payment_method', 'Solicita al administrador revisar la configuración de acumulación VIP.');
