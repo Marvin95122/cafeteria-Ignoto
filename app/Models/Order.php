@@ -52,6 +52,20 @@ class Order extends Model
         });
     }
 
+    public function hasDiscount(): bool
+    {
+        return $this->discount_percent > 0 || Decimal::hundredths($this->discount_amount) > 0;
+    }
+
+    public function discountLabel(): string
+    {
+        if (! $this->hasDiscount()) {
+            return '';
+        }
+
+        return $this->discount_percent > 0 ? "Descuento {$this->discount_percent}%" : 'Descuento fijo';
+    }
+
     public function subtotalBeforeDiscount(): string
     {
         return Decimal::format(Decimal::hundredths($this->total) + Decimal::hundredths($this->discount_amount));

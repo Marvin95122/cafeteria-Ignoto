@@ -539,6 +539,7 @@
     let currentPaymentMethod = 'efectivo';
     let cartSubtotal = 0;
     let discountPercent = 0;
+    let discountFixed = 0;
     let globalCartTotal = 0;
     let currentCategoryFilter = 'all';
     let checkoutInProgress = false;
@@ -891,15 +892,21 @@
 
     function updateCartTotals() {
         cartSubtotal = cart.reduce((sum, item) => sum + item.subtotal, 0);
-        if (!cart.length) discountPercent = 0;
-        const discount = discountCents(discountPercent);
+        if (!cart.length) {
+            discountPercent = 0;
+            discountFixed = 0;
+        } else if (discountFixed > cartSubtotal) {
+            discountFixed = 0;
+            Swal.fire('Descuento retirado', 'El importe fijo supera el nuevo subtotal. Selecciona otro descuento.', 'info');
+        }
+        const discount = discountFixed || discountCents(discountPercent);
         globalCartTotal = cartSubtotal - discount;
         const discountButton = document.getElementById('open-discount');
         if (discountButton) {
             discountButton.disabled = checkoutInProgress || !cart.length;
-            document.getElementById('discount-details').hidden = discountPercent === 0;
+            document.getElementById('discount-details').hidden = !discountPercent && !discountFixed;
             document.getElementById('cart-subtotal').textContent = `$${formatPrice(cartSubtotal)}`;
-            document.getElementById('cart-discount-label').textContent = `Descuento ${discountPercent}%`;
+            document.getElementById('cart-discount-label').textContent = discountFixed ? 'Descuento fijo' : `Descuento ${discountPercent}%`;
             document.getElementById('cart-discount').textContent = `−$${formatPrice(discount)}`;
         }
         document.getElementById('cart-total').textContent = `$${formatPrice(globalCartTotal)}`;
@@ -1025,7 +1032,8 @@
                 extras: item.extras.map(extra => ({ id: extra.id }))
             }))
         };
-        if (discountPercent > 0) payload.discount_percent = discountPercent;
+        if (discountFixed > 0) payload.discount_fixed = formatPrice(discountFixed);
+        else if (discountPercent > 0) payload.discount_percent = discountPercent;
         if (currentPaymentMethod === 'efectivo') {
             payload.cash_received = globalCartTotal === 0 ? '0.00' : document.getElementById('cash-received').value;
         }

@@ -78,6 +78,7 @@ class PosController extends Controller
         try {
             $data = $request->validate([
                 'discount_percent' => 'sometimes|required|integer:strict|between:0,100',
+                'discount_fixed' => ['sometimes', 'required', 'prohibits:discount_percent', Decimal::rule()],
                 'checkout_key' => 'sometimes|required|uuid',
                 'order_id' => 'prohibited',
                 'cash_register_id' => 'sometimes|required|integer|min:1',
@@ -92,6 +93,8 @@ class PosController extends Controller
                 'items.*.extras.*' => 'required|array',
                 'items.*.extras.*.id' => 'required|integer|min:1',
             ], [
+                'discount_fixed.prohibits' => 'Selecciona una sola modalidad de descuento.',
+                'discount_fixed.required' => 'Indica el importe del descuento.',
                 'discount_percent.*' => 'Indica un porcentaje entero entre 0 y 100.',
                 'payment_method.*' => 'Selecciona un método de pago válido.',
                 'customer_id.*' => 'Selecciona un cliente VIP válido para este cobro.',

@@ -13,6 +13,8 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -32,7 +34,12 @@ final class ProcessPosSale
             }
 
             $percent = $data['discount_percent'] ?? 0;
-            if ($percent > 0 && ! User::lockForUpdate()->find($userId)?->canDiscountOrders()) {
+            $fixed = Decimal::hundredths($data['discount_fixed'] ?? 0);
+            if ($fixed === null || isset($data['discount_percent'], $data['discount_fixed'])) {
+                $this->reject('discount_fixed', 'Indica un único descuento válido.');
+            }
+            $hasDiscount = $percent > 0 || $fixed > 0;
+            if ($hasDiscount && ! User::lockForUpdate()->find($userId)?->canDiscountOrders()) {
                 throw new AuthorizationException('Solo un administrador o gerente activo puede aplicar descuentos.');
             }
 
@@ -42,7 +49,10 @@ final class ProcessPosSale
             }
 
             [$lines, $products, $manual, $ingredients, $subtotal] = $this->buildCart($data['items']);
-            $discount = $this->discountCents($subtotal, $percent);
+            if ($fixed > $subtotal) {
+                $this->reject('discount_fixed', 'El descuento supera el subtotal vigente de la orden.');
+            }
+            $discount = $fixed ?: $this->discountCents($subtotal, $percent);
             $total = $subtotal - $discount;
             $method = $data['payment_method'];
             $received = null;
@@ -72,7 +82,7 @@ final class ProcessPosSale
                 'checkout_key' => $checkoutKey,
                 'discount_percent' => $percent,
                 'discount_amount' => Decimal::format($discount),
-                'discount_authorized_by' => $percent > 0 ? $userId : null,
+                'discount_authorized_by' => $hasDiscount ? $userId : null,
                 'total' => Decimal::format($total),
                 'payment_method' => $method,
                 'cash_received' => $received === null ? null : Decimal::format($received),
@@ -88,7 +98,9 @@ final class ProcessPosSale
                 // Solo para informes por producto. Las diferencias entre acumulados
                 // reparten hasta el último centavo sin cambiar precios ni subtotales.
                 $runningSubtotal += Decimal::hundredths($line['subtotal']);
-                $runningDiscount = $this->discountCents($runningSubtotal, $percent);
+                $runningDiscount = $fixed > 0
+                    ? BigDecimal::of($runningSubtotal)->multipliedBy($fixed)->dividedBy($subtotal, 0, RoundingMode::HALF_UP)->toInt()
+                    : $this->discountCents($runningSubtotal, $percent);
                 $line['discount_share'] = Decimal::format($runningDiscount - $allocated);
                 $allocated = $runningDiscount;
 
