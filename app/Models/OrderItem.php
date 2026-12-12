@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderItem extends Model
 {
+    use UsesUtcTimestamps;
+
     // La participación por producto debe conciliar con el total neto de los tickets.
     public const NET_SALES_SQL = 'ROUND(SUM(order_items.subtotal - order_items.discount_share), 2)';
 

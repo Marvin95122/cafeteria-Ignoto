@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = ['key', 'value'];
 
     public static function vipPointValueInCents(): ?int

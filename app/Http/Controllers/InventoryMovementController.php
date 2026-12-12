@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BusinessTime;
 use App\Models\Ingredient;
 use App\Models\InventoryMovement;
 use App\Models\CashRegister;
@@ -44,19 +45,15 @@ class InventoryMovementController extends Controller
 
         if ($request->filled('period')) {
             if ($request->period === 'today') {
-                $query->whereDate('created_at', now()->toDateString());
+                $query->whereBetween('created_at', BusinessTime::day(now()));
             }
 
             if ($request->period === 'week') {
-                $query->whereBetween('created_at', [
-                    now()->startOfWeek(),
-                    now()->endOfWeek()
-                ]);
+                $query->whereBetween('created_at', BusinessTime::range(now()->startOfWeek(), now()->endOfWeek()));
             }
 
             if ($request->period === 'month') {
-                $query->whereYear('created_at', now()->year)
-                    ->whereMonth('created_at', now()->month);
+                $query->whereBetween('created_at', BusinessTime::range(now()->startOfMonth(), now()->endOfMonth()));
             }
         }
 

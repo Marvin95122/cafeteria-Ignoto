@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\BusinessTime;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\InventoryMovement;
@@ -221,7 +222,7 @@ final class ExecutiveOperations
 
     private function dates(array $range): array
     {
-        return [$range['startDate'], $range['endDate']];
+        return BusinessTime::range($range['startDate'], $range['endDate']);
     }
 
     private function metric(string $label, int|float|null $value, string $unit, string $note, bool $periodic = true): array

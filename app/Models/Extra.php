@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Extra extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'name',
         'price',

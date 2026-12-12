@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class InventoryMovement extends Model
 {
+    use UsesUtcTimestamps;
+
     private const OPERATIONS = ['devolucion' => 'cancelacion', 'reactivacion' => 'reactivacion'];
 
     protected $fillable = [

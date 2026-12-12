@@ -730,7 +730,7 @@
                                 <p x-show="movement.legacy">Anterior a la apertura de la bitácora.</p>
                                 <p x-show="!movement.legacy && (movement.balance_before === null || movement.balance_after === null)">Movimiento incompleto. Requiere revisión.</p>
                                 <p x-text="movement.reason"></p>
-                                <p x-text="(movement.user?.name || 'Usuario registrado') + ' · ' + new Date(movement.created_at).toLocaleString('es-MX')"></p>
+                                <p x-text="(movement.user?.name || 'Usuario registrado') + ' · ' + new Date(movement.created_at).toLocaleString('es-MX', { timeZone: @js(config('app.timezone')) })"></p>
                             </li>
                         </template>
                     </ul>

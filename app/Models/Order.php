@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Order extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'user_id', 
         'cash_register_id',

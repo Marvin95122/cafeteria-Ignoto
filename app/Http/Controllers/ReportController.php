@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BusinessTime;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Expense;
@@ -92,7 +93,7 @@ class ReportController extends Controller
             'comparisonPeriod' => $previousRange['periodLabel'],
             'comparisonRows' => $comparisonRows,
             'filterSummary' => ['Zona de fechas' => config('app.timezone')],
-            'generatedAt' => Carbon::now('America/Mexico_City')->format('d/m/Y H:i T'),
+            'generatedAt' => now()->format('d/m/Y H:i T'),
             'generatedBy' => $request->user()->name,
             'filename' => "Reporte_{$slug}_{$from}_{$to}",
         ];
@@ -195,7 +196,7 @@ class ReportController extends Controller
     private function salesSectionTotals(array $range, string $payment = 'todos'): array
     {
         $orders = $this->completedOrdersQuery($range['startDate'], $range['endDate'], $payment)->get(['payment_method', 'total']);
-        $expenses = (float) Expense::where('status', 'activo')->whereBetween('created_at', [$range['startDate'], $range['endDate']])->sum('amount');
+        $expenses = (float) Expense::where('status', 'activo')->whereBetween('created_at', BusinessTime::range($range['startDate'], $range['endDate']))->sum('amount');
         $money = (float) $orders->whereIn('payment_method', ['efectivo', 'tarjeta'])->sum('total');
 
         return [
@@ -208,7 +209,7 @@ class ReportController extends Controller
 
     private function completedOrdersQuery(Carbon $start, Carbon $end, string $payment): Builder
     {
-        return Order::whereBetween('created_at', [$start, $end])->where('status', 'completado')
+        return Order::whereBetween('created_at', BusinessTime::range($start, $end))->where('status', 'completado')
             ->when($payment !== 'todos', fn ($query) => $query->where('payment_method', $payment));
     }
 
@@ -223,7 +224,7 @@ class ReportController extends Controller
 
     private function cashRegisterQuery(array $filters): Builder
     {
-        $query = CashRegister::whereBetween('opened_at', [$filters['startDate'], $filters['endDate']]);
+        $query = CashRegister::whereBetween('opened_at', BusinessTime::range($filters['startDate'], $filters['endDate']));
         if ($filters['statusFilter'] !== 'todas') {
             $query->where('status', $filters['statusFilter']);
         }
@@ -364,7 +365,7 @@ class ReportController extends Controller
 
         $cashFlow = (float) Decimal::format($cutRows->sum('cash_flow_cents'));
         $refundQuery = OrderRefundResolution::with(['refund.order:id,cash_register_id', 'user:id,name'])
-            ->where('kind', 'confirmado')->whereBetween('created_at', [$startDate, $endDate]);
+            ->where('kind', 'confirmado')->whereBetween('created_at', BusinessTime::range($startDate, $endDate));
         if ($statusFilter !== 'todas' || $search !== '') {
             $refundQuery->whereHas('cashRegister', function ($register) use ($statusFilter, $search) {
                 if ($statusFilter !== 'todas') {
@@ -715,7 +716,7 @@ class ReportController extends Controller
         |--------------------------------------------------------------------------
         */
         $ordersTableQuery = Order::with(['user', 'customer', 'items.product', 'canceller'])
-            ->whereBetween('created_at', [$startDate, $endDate]);
+            ->whereBetween('created_at', BusinessTime::range($startDate, $endDate));
 
         if ($statusFilter !== 'todos') {
             $ordersTableQuery->where('status', $statusFilter);
@@ -740,7 +741,7 @@ class ReportController extends Controller
         */
         $baseCompletedQuery = $this->completedOrdersQuery($startDate, $endDate, $paymentFilter);
 
-        $baseCancelledQuery = Order::whereBetween('created_at', [$startDate, $endDate])
+        $baseCancelledQuery = Order::whereBetween('created_at', BusinessTime::range($startDate, $endDate))
             ->where('status', 'cancelado');
 
         if ($paymentFilter !== 'todos') {
@@ -782,7 +783,7 @@ class ReportController extends Controller
         |--------------------------------------------------------------------------
         */
         $expenses = Expense::with(['user', 'canceller'])
-            ->whereBetween('created_at', [$startDate, $endDate])
+            ->whereBetween('created_at', BusinessTime::range($startDate, $endDate))
             ->latest()
             ->get();
 
@@ -886,7 +887,7 @@ class ReportController extends Controller
                 DB::raw(OrderItem::NET_SALES_SQL.' as total_revenue')
             )
             ->where('orders.status', 'completado')
-            ->whereBetween('orders.created_at', [$startDate, $endDate]);
+            ->whereBetween('orders.created_at', BusinessTime::range($startDate, $endDate));
 
         if ($paymentFilter !== 'todos') {
             $query->where('orders.payment_method', $paymentFilter);

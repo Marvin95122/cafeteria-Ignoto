@@ -32,12 +32,13 @@ class CashRegisterController extends Controller
             $stats = CashRegisterTotals::for($activeRegister, $orders, $expenses);
         }
         $statusFilter = $request->input('status', 'cerrada');
+        $request->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d']);
         $from = $request->input('from');
         $to = $request->input('to');
         $history = CashRegister::with(['user', 'closedBy'])->latest('opened_at')
             ->when(in_array($statusFilter, ['abierta', 'cerrada'], true), fn ($query) => $query->where('status', $statusFilter))
-            ->when($from, fn ($query) => $query->whereDate('opened_at', '>=', $from))
-            ->when($to, fn ($query) => $query->whereDate('opened_at', '<=', $to))
+            ->when($from, fn ($query) => $query->where('opened_at', '>=', $request->date('from')->startOfDay()->utc()))
+            ->when($to, fn ($query) => $query->where('opened_at', '<=', $request->date('to')->endOfDay()->utc()))
             ->paginate(10)->withQueryString();
 
         $unassigned = $request->user()->role === 'admin'
