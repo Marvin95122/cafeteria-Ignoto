@@ -9,7 +9,6 @@ use App\Models\OrderItem;
 use App\Models\Setting;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -94,7 +93,7 @@ class PosCheckoutTest extends TestCase
         $this->charge([$this->line($first), $this->line($second)])->assertUnprocessable()->assertJsonValidationErrors('items');
 
         $this->assertNoSale();
-        $this->assertSame(15, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(15, $coffee->fresh()->current_quantity);
     }
 
     public function test_manual_product_can_consume_an_extra_recipe_with_more_than_one_component(): void
@@ -107,8 +106,8 @@ class PosCheckoutTest extends TestCase
         $this->charge([$this->line($water, 2, [['id' => $extra->id]])])->assertOk()->assertJsonPath('total', '21.30');
 
         $this->assertSame(4, $water->fresh()->stock);
-        $this->assertSame(40, $lemon->fresh()->current_quantity);
-        $this->assertSame(7.5, $mint->fresh()->current_quantity);
+        $this->assertDecimalSame(40, $lemon->fresh()->current_quantity);
+        $this->assertDecimalSame(7.5, $mint->fresh()->current_quantity);
         $this->assertDatabaseCount('order_item_consumptions', 2);
         $this->assertDatabaseCount('inventory_movements', 2);
     }
@@ -128,8 +127,8 @@ class PosCheckoutTest extends TestCase
 
         $this->assertNoSale();
         $this->assertSame(6, $water->fresh()->stock);
-        $this->assertSame(30, $sugar->fresh()->current_quantity);
-        $this->assertSame(10, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(30, $sugar->fresh()->current_quantity);
+        $this->assertDecimalSame(10, $coffee->fresh()->current_quantity);
         $this->assertSame(100, $customer->fresh()->points);
     }
 
@@ -143,7 +142,7 @@ class PosCheckoutTest extends TestCase
         $this->charge([$this->line($latte), $this->line($water, 1, [['id' => $extra->id]])])
             ->assertUnprocessable()->assertJsonPath('message', 'Inventario insuficiente de Leche.');
         $this->assertNoSale();
-        $this->assertSame(60, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(60, $milk->fresh()->current_quantity);
         $this->assertSame(6, $water->fresh()->stock);
     }
 
@@ -234,7 +233,7 @@ class PosCheckoutTest extends TestCase
         $this->assertDatabaseHas('orders', ['total' => '0.90', 'cash_received' => '1.01', 'cash_change' => '0.11']);
         $line = OrderItem::sole();
         $this->assertSame('Agua', $line->product_name);
-        $this->assertSame(0.10, $line->unit_price);
+        $this->assertDecimalSame(0.10, $line->unit_price);
         $this->assertSame([['id' => $extra->id, 'name' => $extra->name, 'price' => '0.20']], $line->extras);
 
         $this->get(route('pos.ticket', ['order' => $line->order_id, 'received' => 999, 'change' => 888]))
@@ -318,8 +317,7 @@ class PosCheckoutTest extends TestCase
         $extra = $this->extra($product, [$coffee->id => 10, $milk->id => 10]);
         $customer = $this->customer();
         // Fallar al guardar el segundo movimiento, después de los descuentos y las líneas.
-        DB::unprepared('CREATE TEMP TRIGGER pos_test_fail BEFORE INSERT ON inventory_movements
-            WHEN NEW.ingredient_id = '.(int) $milk->id." BEGIN SELECT RAISE(ABORT, 'pos_test_persistence'); END");
+        $this->failWrite('pos_test_fail', 'INSERT', 'inventory_movements', 'pos_test_persistence', 'NEW.ingredient_id = '.(int) $milk->id);
 
         $this->charge([$this->line($product, 1, [['id' => $extra->id]])], [
             'payment_method' => 'puntos', 'customer_id' => $customer->id,
@@ -329,8 +327,8 @@ class PosCheckoutTest extends TestCase
 
         $this->assertNoSale();
         $this->assertSame(6, $product->fresh()->stock);
-        $this->assertSame(30, $coffee->fresh()->current_quantity);
-        $this->assertSame(30, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(30, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(30, $milk->fresh()->current_quantity);
         $this->assertSame(30, $customer->fresh()->points);
     }
 

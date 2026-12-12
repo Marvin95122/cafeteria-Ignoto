@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BusinessTime;
+use App\Services\CashRegisterTotals;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Expense;
@@ -17,8 +19,8 @@ class DashboardController extends Controller
     public function index()
     {
         $today = Carbon::today();
-        $startOfWeek = Carbon::now()->startOfWeek();
-        $startOfMonth = Carbon::now()->startOfMonth();
+        $week = BusinessTime::range($today->copy()->startOfWeek(), $today->copy()->endOfWeek());
+        $month = BusinessTime::range($today->copy()->startOfMonth(), $today->copy()->endOfMonth());
 
         /*
         |--------------------------------------------------------------------------
@@ -26,34 +28,33 @@ class DashboardController extends Controller
         |--------------------------------------------------------------------------
         */
         $salesToday = Order::where('status', 'completado')
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', BusinessTime::day($today))
             ->sum('total');
 
         $salesWeek = Order::where('status', 'completado')
-            ->where('created_at', '>=', $startOfWeek)
+            ->whereBetween('created_at', $week)
             ->sum('total');
 
         $salesMonth = Order::where('status', 'completado')
-            ->where('created_at', '>=', $startOfMonth)
+            ->whereBetween('created_at', $month)
             ->sum('total');
 
         $expensesToday = Expense::where('status', 'activo')
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', BusinessTime::day($today))
             ->sum('amount');
 
         $expensesMonth = Expense::where('status', 'activo')
-            ->whereYear('created_at', now()->year)
-            ->whereMonth('created_at', now()->month)
+            ->whereBetween('created_at', $month)
             ->sum('amount');
 
         $netProfitMonth = $salesMonth - $expensesMonth;
 
         $ordersToday = Order::where('status', 'completado')
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', BusinessTime::day($today))
             ->count();
 
         $cancelledOrdersToday = Order::where('status', 'cancelado')
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', BusinessTime::day($today))
             ->count();
 
         $averageTicketToday = $ordersToday > 0
@@ -70,20 +71,7 @@ class DashboardController extends Controller
             ->latest()
             ->first();
 
-        $expectedCash = 0;
-
-        if ($activeRegister) {
-            $cashSales = Order::where('status', 'completado')
-                ->where('payment_method', 'efectivo')
-                ->where('created_at', '>=', $activeRegister->opened_at)
-                ->sum('total');
-
-            $activeExpenses = Expense::where('status', 'activo')
-                ->where('cash_register_id', $activeRegister->id)
-                ->sum('amount');
-
-            $expectedCash = $activeRegister->opening_amount + $cashSales - $activeExpenses;
-        }
+        $expectedCash = $activeRegister ? CashRegisterTotals::for($activeRegister)['expected_cash'] : 0;
 
         /*
         |--------------------------------------------------------------------------
@@ -143,7 +131,7 @@ class DashboardController extends Controller
                 DB::raw(OrderItem::NET_SALES_SQL.' as total_revenue')
             )
             ->where('orders.status', 'completado')
-            ->where('orders.created_at', '>=', $startOfMonth)
+            ->whereBetween('orders.created_at', $month)
             ->groupBy('products.name')
             ->orderByDesc('total_sold')
             ->limit(5)
@@ -155,7 +143,7 @@ class DashboardController extends Controller
         |--------------------------------------------------------------------------
         */
         $todayOrders = Order::with(['user', 'customer'])
-            ->whereDate('created_at', $today)
+            ->whereBetween('created_at', BusinessTime::day($today))
             ->latest()
             ->get();
 
@@ -184,11 +172,11 @@ class DashboardController extends Controller
             $chartDates[] = $date->format('d M');
 
             $chartSales[] = Order::where('status', 'completado')
-                ->whereDate('created_at', $date)
+                ->whereBetween('created_at', BusinessTime::day($date))
                 ->sum('total');
 
             $chartExpenses[] = Expense::where('status', 'activo')
-                ->whereDate('created_at', $date)
+                ->whereBetween('created_at', BusinessTime::day($date))
                 ->sum('amount');
         }
 

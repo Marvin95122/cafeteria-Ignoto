@@ -13,7 +13,7 @@ return new class extends Migration
             $table->id();
             $table->string('name');
             $table->string('unit');
-            $table->decimal('current_quantity', 10, 2)->default(0); // Cuánto hay en almacén
+            $table->decimal('current_quantity', 16, 8)->default(0); // Cuánto hay en almacén
             $table->boolean('active')->default(true);
             $table->timestamps();
         });

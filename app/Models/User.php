@@ -8,6 +8,8 @@ use Illuminate\Notifications\Notifiable;
 
 class User extends Authenticatable
 {
+    use UsesUtcTimestamps;
+
     use HasFactory, Notifiable;
 
     protected $fillable = [

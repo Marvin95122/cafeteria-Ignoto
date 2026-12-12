@@ -55,7 +55,7 @@ class SalesReportExport implements WithMultipleSheets
 
             new SalesReportArraySheet(
                 'Tickets',
-                ['Ticket', 'Fecha', 'Cajero', 'Cliente', 'Método', 'Estado', 'Total', 'Efectivo recibido', 'Cambio', 'Productos', 'Subtotal', 'Descuento %', 'Descuento'],
+                ['Ticket', 'Fecha', 'Cajero', 'Cliente', 'Método', 'Estado', 'Total', 'Efectivo recibido', 'Cambio', 'Productos', 'Subtotal', 'Descuento %', 'Descuento', 'Modalidad'],
                 $this->ticketRows(),
                 array_fill_keys(['G', 'H', 'I', 'K', 'M'], SalesReportArraySheet::MONEY) + ['L' => SalesReportArraySheet::PERCENT]
             ),
@@ -173,9 +173,10 @@ class SalesReportExport implements WithMultipleSheets
                     $order->payment_method === 'efectivo' ? $this->money($order->cash_received ?? $order->total) : '',
                     $order->payment_method === 'efectivo' ? $this->money($order->cash_change ?? 0) : '',
                     $products,
-                    $this->money($order->discount_percent ? $order->subtotalBeforeDiscount() : $order->total),
-                    $this->percent($order->discount_percent),
+                    $this->money($order->hasDiscount() ? $order->subtotalBeforeDiscount() : $order->total),
+                    $order->discount_percent ? $this->percent($order->discount_percent) : '',
                     $this->money($order->discount_amount),
+                    $order->discountLabel(),
                 ];
             })
             ->values()

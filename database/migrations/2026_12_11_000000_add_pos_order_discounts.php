@@ -26,7 +26,7 @@ return new class extends Migration
     public function down(): void
     {
         DB::transaction(function () {
-            if (DB::table('orders')->where('discount_percent', '>', 0)->exists()) {
+            if (DB::table('orders')->where('discount_percent', '>', 0)->orWhere('discount_amount', '>', 0)->exists()) {
                 throw new RuntimeException('Hay descuentos registrados. Conserva el historial de autorizaciones e importes.');
             }
 

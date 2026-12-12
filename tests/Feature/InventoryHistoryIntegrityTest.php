@@ -104,8 +104,8 @@ class InventoryHistoryIntegrityTest extends TestCase
 
         $this->assertTrue($order->fresh()->hasInventoryHistory());
         $this->cancel($order)->assertOk();
-        $this->assertSame(300, $milk->fresh()->current_quantity);
-        $this->assertSame(60, $coffee->fresh()->current_quantity);
+        $this->assertDecimalSame(300, $milk->fresh()->current_quantity);
+        $this->assertDecimalSame(60, $coffee->fresh()->current_quantity);
         $this->assertSame(5, $manual->fresh()->stock);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'devolucion', 'ingredient_id' => $milk->id, 'quantity' => 150]);
         $this->assertDatabaseHas('inventory_movements', ['type' => 'devolucion', 'ingredient_id' => $coffee->id, 'quantity' => 20]);
@@ -120,9 +120,9 @@ class InventoryHistoryIntegrityTest extends TestCase
         $order->inventoryManifest()->delete();
 
         $this->cancel($order)->assertUnprocessable()->assertJsonValidationErrors('inventario');
-        $this->assertSame(76, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(76, $ingredient->fresh()->current_quantity);
         $this->cancel($order, 'merma')->assertOk();
-        $this->assertSame(76, $ingredient->fresh()->current_quantity);
+        $this->assertDecimalSame(76, $ingredient->fresh()->current_quantity);
         $this->assertDatabaseHas('order_state_changes', ['order_id' => $order->id, 'inventory_action' => 'merma']);
         $this->assertDatabaseCount('inventory_movements', 1);
     }

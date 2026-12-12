@@ -41,7 +41,7 @@ return new class extends Migration
         });
 
         DB::statement('CREATE UNIQUE INDEX vip_point_movements_sale_type_unique ON vip_point_movements(order_id, type) WHERE order_state_change_id IS NULL');
-        DB::statement('ALTER TABLE inventory_movements ADD COLUMN order_state_change_id INTEGER REFERENCES order_state_changes(id) ON DELETE RESTRICT');
+        DB::statement('ALTER TABLE inventory_movements ADD COLUMN order_state_change_id BIGINT REFERENCES order_state_changes(id) ON DELETE RESTRICT');
         DB::statement('CREATE INDEX inventory_movements_order_state_change_index ON inventory_movements(order_state_change_id)');
     }
 

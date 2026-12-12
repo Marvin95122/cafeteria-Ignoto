@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class CashRegisterAdjustment extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'cash_register_id',
         'user_id',

@@ -60,7 +60,7 @@ class PosDiscountTest extends TestCase
         $this->assertSame($this->admin->id, $order->discount_authorized_by);
         $this->assertSame('8.48', $order->discount_amount);
         $this->assertSame(31, $vip->fresh()->points);
-        $this->assertSame(10, $lemon->fresh()->current_quantity);
+        $this->assertDecimalSame(10, $lemon->fresh()->current_quantity);
         $this->assertDatabaseHas('order_items', ['quantity' => 2, 'unit_price' => 8.15, 'subtotal' => 20.10]);
         $this->assertSame('19.77', CashRegisterTotals::for($this->register)['expected_cash']);
         $this->get(route('pos.ticket', [$order, 'reprint' => 1, 'discount_percent' => 100]))
@@ -69,7 +69,7 @@ class PosDiscountTest extends TestCase
         $this->cancel($order)->assertOk();
         $this->cancel($order)->assertUnprocessable();
         $this->assertSame(6, $water->fresh()->stock);
-        $this->assertSame(20, $lemon->fresh()->current_quantity);
+        $this->assertDecimalSame(20, $lemon->fresh()->current_quantity);
         $this->assertSame(30, $vip->fresh()->points);
         $this->assertDatabaseHas('order_refund_resolutions', ['confirmed_cents' => 1977]);
         $this->assertDatabaseHas('expenses', ['amount' => '19.77']);
@@ -252,6 +252,110 @@ class PosDiscountTest extends TestCase
             'cash_register_id' => $this->register->id, 'actual_amount' => '1.89',
         ])->assertOk();
         $this->assertDatabaseHas('cash_registers', ['expected_amount' => '1.89', 'difference_amount' => 0]);
+    }
+
+    public static function invalidFixedAmounts(): array
+    {
+        return [[-1], ['-0.01'], ['8.16'], ['1.001'], ['2e0'], [true], [null], [['1.00']]];
+    }
+
+    #[DataProvider('invalidFixedAmounts')]
+    public function test_fixed_discount_must_be_valid_for_the_server_subtotal(mixed $amount): void
+    {
+        $this->postJson(route('pos.store'), [
+            'items' => [$this->line($this->manualProduct())], 'payment_method' => 'tarjeta',
+            'discount_fixed' => $amount, 'subtotal' => 999, 'total' => 0,
+        ])->assertUnprocessable()->assertJsonValidationErrors('discount_fixed');
+        $this->assertNoSale();
+    }
+
+    public function test_discounts_cannot_be_combined_or_submitted_by_employees(): void
+    {
+        $sale = [
+            'items' => [$this->line($this->manualProduct())], 'payment_method' => 'tarjeta',
+            'discount_fixed' => '2.35', 'discount_authorized_by' => $this->admin->id,
+        ];
+        $this->postJson(route('pos.store'), $sale + ['discount_percent' => 10])
+            ->assertUnprocessable()->assertJsonValidationErrors('discount_fixed');
+        $this->actingAs($this->employee)->postJson(route('pos.store'), $sale)->assertForbidden();
+        $this->assertNoSale();
+    }
+
+    public function test_fixed_discount_reconciles_lines_points_cash_reprint_reports_and_cancellation(): void
+    {
+        $milk = $this->ingredient('Leche', 100, 'ml');
+        $coffee = $this->recipeProduct('Latte', [$milk->id => 50], '125');
+        $other = $this->manualProduct(price: '125');
+        $vip = $this->customer();
+        $sale = [
+            'items' => [$this->line($coffee), $this->line($other)], 'payment_method' => 'efectivo',
+            'discount_fixed' => '35.01', 'customer_id' => $vip->id, 'checkout_key' => (string) Str::uuid(),
+            'total' => '0', 'discount_amount' => '250', 'discount_authorized_by' => $this->employee->id,
+        ];
+        $this->postJson(route('pos.store'), $sale + ['cash_received' => '214.98'])
+            ->assertUnprocessable()->assertJsonValidationErrors('cash_received');
+        $this->postJson(route('pos.store'), $sale + ['cash_received' => '220'])
+            ->assertOk()->assertJson(['subtotal' => '250.00', 'total' => '214.99', 'discount_amount' => '35.01',
+                'cash_change' => '5.01', 'points_earned' => 21, 'discount_percent' => 0]);
+        $this->postJson(route('pos.store'), $sale + ['cash_received' => '220'])->assertConflict();
+        $order = Order::sole();
+        $this->assertSame($this->admin->id, $order->discount_authorized_by);
+        $this->assertSame('35.01', $order->discount_amount);
+        $this->assertDatabaseHas('order_items', ['product_id' => $coffee->id, 'subtotal' => 125, 'discount_share' => '17.51']);
+        $this->assertDatabaseHas('order_items', ['product_id' => $other->id, 'subtotal' => 125, 'discount_share' => '17.50']);
+        $this->assertSame(51, $vip->fresh()->points);
+        $this->assertDecimalSame(50, $milk->fresh()->current_quantity);
+        $this->assertSame('214.99', CashRegisterTotals::for($this->register)['expected_cash']);
+        $this->get(route('pos.ticket', [$order, 'reprint' => 1]))->assertOk()
+            ->assertSee('Descuento fijo')->assertSee('$250.00')->assertSee('$35.01')->assertSee('$214.99')
+            ->assertSee(asset(config('ignoto.logo')));
+        $page = $this->get(route('reports.sales'))->assertOk()->assertSee('Descuento fijo')->assertViewHas('realIncome', 214.99);
+        $this->assertEqualsWithDelta(214.99, $page->viewData('topProducts')->sum('total_revenue'), 0.0001);
+        $this->get(route('reports.sales.pdf'))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $xlsx = $this->get(route('reports.sales.excel'))->assertOk()->assertDownload();
+        $book = (new Xlsx)->load($xlsx->baseResponse->getFile()->getPathname());
+        $tickets = $book->getSheetByName('Tickets');
+        $this->assertEquals(214.99, $tickets->getCell('G2')->getValue());
+        $this->assertEquals(250, $tickets->getCell('K2')->getValue());
+        $this->assertEquals(35.01, $tickets->getCell('M2')->getValue());
+        $this->assertSame('Descuento fijo', $tickets->getCell('N2')->getValue());
+        $book->disconnectWorksheets();
+
+        $this->cancel($order)->assertOk();
+        $this->assertSame(30, $vip->fresh()->points);
+        $this->assertDecimalSame(100, $milk->fresh()->current_quantity);
+        $this->assertDatabaseHas('order_refund_resolutions', ['confirmed_cents' => 21499]);
+        $this->assertSame('0.00', CashRegisterTotals::for($this->register)['expected_cash']);
+    }
+
+    public function test_manager_can_discount_card_sales_down_to_zero_without_creating_refunds(): void
+    {
+        $manager = User::factory()->create(['role' => 'gerente']);
+        $this->actingAs($manager)->postJson(route('pos.store'), [
+            'items' => [$this->line($this->manualProduct())], 'payment_method' => 'tarjeta',
+            'discount_fixed' => '8.15', 'customer_id' => $this->customer()->id,
+        ])->assertOk()->assertJson(['total' => '0.00', 'cash_change' => null, 'points_earned' => 0]);
+        $this->assertSame($manager->id, Order::sole()->discount_authorized_by);
+        $this->actingAs($this->admin);
+        $this->cancel(Order::sole())->assertOk();
+        $this->assertDatabaseCount('order_refunds', 0);
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('vip_point_movements', 0);
+    }
+
+    public function test_fixed_discount_applies_before_redemption_and_survives_reactivation(): void
+    {
+        $vip = $this->customer();
+        $this->postJson(route('pos.store'), [
+            'items' => [$this->line($this->manualProduct())], 'payment_method' => 'puntos',
+            'discount_fixed' => '1.14', 'customer_id' => $vip->id,
+        ])->assertOk()->assertJson(['total' => '7.01', 'points_used' => 8]);
+        $this->assertSame(22, $vip->fresh()->points);
+        $this->cancel(Order::sole())->assertOk();
+        $this->assertSame(30, $vip->fresh()->points);
+        $this->restore(Order::sole())->assertOk();
+        $this->assertSame(22, $vip->fresh()->points);
+        $this->assertSame('1.14', Order::sole()->discount_amount);
     }
 
     private function cancel(Order $order): TestResponse

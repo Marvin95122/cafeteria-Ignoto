@@ -1,7 +1,7 @@
-@if($order->discount_percent)
+@if($order->hasDiscount())
     <p class="mt-1 text-xs font-bold text-amber-800">
         Subtotal ${{ number_format($order->subtotalBeforeDiscount(), 2) }}
-        · Descuento {{ $order->discount_percent }}% (−${{ number_format($order->discount_amount, 2) }})
+        · {{ $order->discountLabel() }} (−${{ number_format($order->discount_amount, 2) }})
         · Autorizó {{ $order->discountAuthorizer?->name ?? '#'.$order->discount_authorized_by }}
     </p>
 @endif

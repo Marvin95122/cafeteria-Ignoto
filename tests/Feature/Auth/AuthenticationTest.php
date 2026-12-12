@@ -15,7 +15,10 @@ class AuthenticationTest extends TestCase
     {
         $response = $this->get('/login');
 
-        $response->assertOk()->assertSee(route('password.request'));
+        $response->assertOk()->assertSee(route('password.request'))
+            ->assertSee(asset('images/FondoLogin.jpg'))->assertSee(asset(config('ignoto.logo')));
+        $this->assertFileExists(public_path('images/FondoLogin.jpg'));
+        $this->assertFileExists(public_path(config('ignoto.logo')));
     }
 
     public function test_users_can_authenticate_using_the_login_screen(): void

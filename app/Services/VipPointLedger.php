@@ -16,9 +16,10 @@ final class VipPointLedger
         string $phone,
         int $actorId,
         int $points = 0,
-        ?string $reason = null
+        ?string $reason = null,
+        bool $earnPoints = true
     ): Customer {
-        return InventoryTransaction::run(function () use ($name, $phone, $actorId, $points, $reason) {
+        return InventoryTransaction::run(function () use ($name, $phone, $actorId, $points, $reason, $earnPoints) {
             if (Customer::where('phone', $phone)->exists()) {
                 self::reject('El teléfono ya está registrado.', 'phone');
             }
@@ -27,7 +28,7 @@ final class VipPointLedger
                 self::reject('El saldo inicial está fuera del rango permitido.', 'points');
             }
 
-            $customer = new Customer(['name' => $name, 'phone' => $phone, 'active' => true]);
+            $customer = new Customer(['name' => $name, 'phone' => $phone, 'active' => true, 'earn_points' => $earnPoints]);
             $customer->forceFill([
                 'points' => 0,
                 'points_opening_balance' => 0,

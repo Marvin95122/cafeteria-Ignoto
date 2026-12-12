@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrderStateChange extends Model
 {
+    use UsesUtcTimestamps;
+
     protected $fillable = [
         'order_id', 'cash_register_id', 'user_id', 'version', 'operation',
         'inventory_action', 'reason', 'manual_movements', 'refunds_separated',
