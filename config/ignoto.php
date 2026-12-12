@@ -10,4 +10,9 @@ return [
         'cocoa' => '784F3D',
         'ivory' => 'FBFCEE',
     ],
+
+    'admin' => [
+        'email' => env('IGNOTO_ADMIN_EMAIL'),
+        'password' => env('IGNOTO_ADMIN_PASSWORD'),
+    ],
 ];
