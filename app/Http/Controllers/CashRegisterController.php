@@ -11,6 +11,7 @@ use App\Support\CashAuthorization;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
 use Closure;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -90,9 +91,16 @@ class CashRegisterController extends Controller
                     throw ValidationException::withMessages(['caja' => 'Ya existe una caja abierta.']);
                 }
 
-                CashRegister::create($data + [
-                    'user_id' => $request->user()->id, 'status' => 'abierta', 'opened_at' => now(),
-                ]);
+                try {
+                    CashRegister::create($data + [
+                        'user_id' => $request->user()->id, 'status' => 'abierta', 'opened_at' => now(),
+                    ]);
+                } catch (UniqueConstraintViolationException $exception) {
+                    if (! str_contains($exception->getMessage(), 'cash_registers_single_open')) {
+                        throw $exception;
+                    }
+                    throw ValidationException::withMessages(['caja' => 'Otro usuario ya abrió la caja. Actualiza la pantalla.']);
+                }
             });
         }, 'Caja abierta correctamente.');
     }

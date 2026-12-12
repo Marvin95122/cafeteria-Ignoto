@@ -602,12 +602,12 @@ class ReportController extends Controller
                 $subQuery->orWhere('id', (int) $search);
             }
 
-            $subQuery->orWhere('notes', 'like', '%' . $search . '%')
+            $subQuery->orWhereLike('notes', '%' . $search . '%')
                 ->orWhereHas('user', function ($userQuery) use ($search) {
-                    $userQuery->where('name', 'like', '%' . $search . '%');
+                    $userQuery->whereLike('name', '%' . $search . '%');
                 })
                 ->orWhereHas('closedBy', function ($userQuery) use ($search) {
-                    $userQuery->where('name', 'like', '%' . $search . '%');
+                    $userQuery->whereLike('name', '%' . $search . '%');
                 });
         });
     }
@@ -1101,13 +1101,13 @@ class ReportController extends Controller
                 $subQuery->orWhere('id', (int) $search);
             }
 
-            $subQuery->orWhere('customer_name', 'like', '%' . $search . '%')
+            $subQuery->orWhereLike('customer_name', '%' . $search . '%')
                 ->orWhereHas('user', function ($userQuery) use ($search) {
-                    $userQuery->where('name', 'like', '%' . $search . '%');
+                    $userQuery->whereLike('name', '%' . $search . '%');
                 })
                 ->orWhereHas('customer', function ($customerQuery) use ($search) {
-                    $customerQuery->where('name', 'like', '%' . $search . '%')
-                        ->orWhere('phone', 'like', '%' . $search . '%');
+                    $customerQuery->whereLike('name', '%' . $search . '%')
+                        ->orWhereLike('phone', '%' . $search . '%');
                 });
         });
     }

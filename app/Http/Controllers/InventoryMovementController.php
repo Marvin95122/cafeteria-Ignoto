@@ -33,12 +33,12 @@ class InventoryMovementController extends Controller
         if ($request->filled('search')) {
             $query->where(function ($q) use ($request) {
                 $q->whereHas('ingredient', function ($ingredientQuery) use ($request) {
-                    $ingredientQuery->where('name', 'like', '%' . $request->search . '%');
+                    $ingredientQuery->whereLike('name', '%' . $request->search . '%');
                 })
-                ->orWhere('reason', 'like', '%' . $request->search . '%')
-                ->orWhereHas('orderStateChange', fn ($event) => $event->where('reason', 'like', '%' . $request->search . '%'))
+                ->orWhereLike('reason', '%' . $request->search . '%')
+                ->orWhereHas('orderStateChange', fn ($event) => $event->whereLike('reason', '%' . $request->search . '%'))
                 ->orWhereHas('user', function ($userQuery) use ($request) {
-                    $userQuery->where('name', 'like', '%' . $request->search . '%');
+                    $userQuery->whereLike('name', '%' . $request->search . '%');
                 });
             });
         }

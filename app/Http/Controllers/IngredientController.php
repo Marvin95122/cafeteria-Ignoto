@@ -18,7 +18,7 @@ class IngredientController extends Controller
             ->latest();
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $query->whereLike('name', '%' . $request->search . '%');
         }
 
         if ($request->filled('status')) {

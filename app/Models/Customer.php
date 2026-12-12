@@ -7,9 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Customer extends Model
 {
-    use UsesUtcTimestamps;
-
     use HasFactory;
+    use UsesUtcTimestamps;
 
     public const MAX_POINTS = 2_147_483_647;
 

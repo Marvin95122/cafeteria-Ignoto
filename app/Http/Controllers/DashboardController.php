@@ -19,8 +19,8 @@ class DashboardController extends Controller
     public function index()
     {
         $today = Carbon::today();
-        $startOfWeek = Carbon::now()->startOfWeek()->utc();
-        $startOfMonth = Carbon::now()->startOfMonth()->utc();
+        $week = BusinessTime::range($today->copy()->startOfWeek(), $today->copy()->endOfWeek());
+        $month = BusinessTime::range($today->copy()->startOfMonth(), $today->copy()->endOfMonth());
 
         /*
         |--------------------------------------------------------------------------
@@ -32,11 +32,11 @@ class DashboardController extends Controller
             ->sum('total');
 
         $salesWeek = Order::where('status', 'completado')
-            ->where('created_at', '>=', $startOfWeek)
+            ->whereBetween('created_at', $week)
             ->sum('total');
 
         $salesMonth = Order::where('status', 'completado')
-            ->where('created_at', '>=', $startOfMonth)
+            ->whereBetween('created_at', $month)
             ->sum('total');
 
         $expensesToday = Expense::where('status', 'activo')
@@ -44,7 +44,7 @@ class DashboardController extends Controller
             ->sum('amount');
 
         $expensesMonth = Expense::where('status', 'activo')
-            ->whereBetween('created_at', BusinessTime::range(now()->startOfMonth(), now()->endOfMonth()))
+            ->whereBetween('created_at', $month)
             ->sum('amount');
 
         $netProfitMonth = $salesMonth - $expensesMonth;
@@ -131,7 +131,7 @@ class DashboardController extends Controller
                 DB::raw(OrderItem::NET_SALES_SQL.' as total_revenue')
             )
             ->where('orders.status', 'completado')
-            ->where('orders.created_at', '>=', $startOfMonth)
+            ->whereBetween('orders.created_at', $month)
             ->groupBy('products.name')
             ->orderByDesc('total_sold')
             ->limit(5)
