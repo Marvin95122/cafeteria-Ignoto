@@ -63,7 +63,15 @@ class ReportController extends Controller
         $build = fn (array $dates, bool $details) => $section === 'general'
             ? $reports->general($dates, $this->salesSectionTotals($dates), $this->cashSectionTotals($dates), $details)
             : $reports->run($section, $dates, $details);
-        $current = $build($range, true);
+        $detail = $request->string('detail')->toString();
+        $current = $build($range + ['detail' => $detail], true);
+        $filterSummary = ['Zona de fechas' => config('app.timezone')];
+        $indicators = array_merge(...array_column($current['tables'], 'indicators'));
+        if (in_array($detail, $indicators, true)) {
+            $current['tables'] = array_values(array_filter($current['tables'],
+                fn ($table) => in_array($detail, $table['indicators'], true)));
+            $filterSummary['Detalle'] = $current['metrics'][$detail]['label'];
+        }
         $previous = $build($previousRange, false);
         $comparisonRows = [];
         foreach ($current['metrics'] as $key => $metric) {
@@ -92,7 +100,8 @@ class ReportController extends Controller
             'periodLabel' => $start->format('d/m/Y').' - '.$end->format('d/m/Y'),
             'comparisonPeriod' => $previousRange['periodLabel'],
             'comparisonRows' => $comparisonRows,
-            'filterSummary' => ['Zona de fechas' => config('app.timezone')],
+            'filterSummary' => $filterSummary,
+            'indicators' => $indicators,
             'generatedAt' => now()->format('d/m/Y H:i T'),
             'generatedBy' => $request->user()->name,
             'filename' => "Reporte_{$slug}_{$from}_{$to}",

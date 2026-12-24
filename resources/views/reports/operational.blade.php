@@ -15,6 +15,14 @@
         <h2>{{ $chart['title'] }}</h2>
         @include('reports.partials.bar-chart')
     </section>
+    <div id="detalle">
+        @isset($filterSummary['Detalle'])
+            <div class="flex flex-wrap justify-between items-center gap-2">
+                <strong>{{ $filterSummary['Detalle'] }}</strong>
+                <a class="report-action" href="{{ request()->fullUrlWithoutQuery('detail') }}">Ver todo el detalle</a>
+            </div>
+        @endisset
+    </div>
     @foreach($tables as $table)
         <section class="report-panel">
             <h2>{{ $table['title'] }}</h2>

@@ -58,6 +58,29 @@ class SummaryFiltersTest extends TestCase
         $this->actingAs($this->employee)->get(route('vip.index', ['status' => 'paused']))->assertForbidden();
     }
 
+    public function test_report_cards_isolate_the_actual_rows_including_empty_stock_and_active_customers(): void
+    {
+        $this->manualProduct(1);
+        $this->manualProduct(0, '9.50', 'Agotado');
+        $this->manualProduct(0, '1.00', 'Inactivo')->update(['active' => false]);
+        $this->ingredient('Disponible', 20);
+        $item = $this->ingredient('Café', 0);
+        $this->customer();
+        foreach (['merma', 'entrada'] as $type) {
+            InventoryMovement::create(['ingredient_id' => $item->id, 'user_id' => $this->employee->id,
+                'quantity' => 2, 'type' => $type, 'reason' => 'Prueba de detalle']);
+        }
+        foreach ([['products', 'zero'], ['inventory', 'empty'], ['inventory', 'losses'], ['vip', 'active']] as [$report, $key]) {
+            $page = $this->get(route('reports.'.$report, ['detail' => $key]))->assertOk()->assertSee('Ver todo el detalle');
+            $tables = $page->viewData('tables');
+            $this->assertCount(1, $tables);
+            $this->assertCount(1, $tables[0]['rows']);
+            $this->assertSame($page->viewData('metrics')[$key]['value'], count($tables[0]['rows']));
+        }
+        $this->get(route('reports.products.pdf', ['detail' => 'zero']))->assertOk()->assertDownload();
+        $this->get(route('reports.products.excel', ['detail' => 'zero']))->assertOk()->assertDownload();
+    }
+
     public function test_ledger_counts_follow_the_same_search_period_and_type_as_the_list(): void
     {
         $item = $this->ingredient('Avena', 100);
