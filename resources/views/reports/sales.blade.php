@@ -16,7 +16,13 @@
         <summary>Otros indicadores de ventas</summary>
         <dl class="report-context mt-3">
             <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }} · {{ $expensesCount }} gastos</dd></div>
-            <div><dt>Tickets cancelados</dt><dd>{{ $cancelledOrdersCount }} · ${{ number_format($cancelledOrdersAmount, 2) }}</dd></div>
+            <div><dt>Tickets cancelados</dt><dd>
+                @if($search === '')
+                    <x-summary-filter :filter="['status' => 'cancelado']" class="px-2 py-3" anchor="tickets">{{ $cancelledOrdersCount }} · ${{ number_format($cancelledOrdersAmount, 2) }}</x-summary-filter>
+                @else
+                    {{ $cancelledOrdersCount }} · ${{ number_format($cancelledOrdersAmount, 2) }} en el periodo
+                @endif
+            </dd></div>
             <div><dt>Efectivo recibido</dt><dd>${{ number_format($cashReceived, 2) }} · Cambio ${{ number_format($cashChange, 2) }}</dd></div>
             <div><dt>Puntos VIP</dt><dd>{{ number_format($pointsEarned) }} ganados · {{ number_format($pointsUsed) }} usados</dd></div>
         </dl>
@@ -167,6 +173,7 @@
     </div>
 
     {{-- TABLA DE TICKETS --}}
+    <div id="tickets"></div>
     <div class="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden">
         <div class="bg-stone-900 px-6 py-4 border-b border-stone-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div>

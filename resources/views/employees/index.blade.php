@@ -32,8 +32,8 @@
     </div>
 
     {{-- TARJETAS RESUMEN --}}
-    <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+    <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 xl:gap-5">
+        <x-summary-filter :keys="['status', 'role']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -49,9 +49,9 @@
                     👥
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['status', 'role']" :filter="['status' => 'active']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -67,31 +67,9 @@
                     ✅
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
-            <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                    <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
-                        Administración
-                    </p>
-
-                    <h3 class="text-2xl sm:text-3xl font-black text-purple-600 mt-1">
-                        {{ $adminUsers + $managerUsers }}
-                    </h3>
-
-                    <p class="text-[10px] sm:text-xs text-stone-400 mt-1 leading-tight">
-                        {{ $adminUsers }} admin · {{ $managerUsers }} gerente(s)
-                    </p>
-                </div>
-
-                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-purple-100 flex items-center justify-center text-xl sm:text-2xl shrink-0">
-                    🛡️
-                </div>
-            </div>
-        </div>
-
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['status', 'role']" :filter="['status' => 'inactive']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -107,7 +85,14 @@
                     ⏸️
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
+
+        @foreach(['admin' => ['Administradores', $adminUsers], 'gerente' => ['Gerentes', $managerUsers], 'empleado' => ['Empleados', $employeeUsers]] as $role => [$label, $count])
+            <x-summary-filter :keys="['status','role']" :filter="['role' => $role]" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
+                <p class="text-xs sm:text-sm font-bold text-stone-500">{{ $label }}</p>
+                <span class="text-2xl sm:text-3xl font-black text-purple-700">{{ $count }}</span>
+            </x-summary-filter>
+        @endforeach
     </div>
 
     {{-- FILTROS --}}
@@ -130,6 +115,7 @@
 
                 {{-- Estado --}}
                 <select name="status"
+
                         onchange="this.form.submit()"
                         class="w-full rounded-xl border-stone-200 bg-stone-50 text-sm text-stone-700 shadow-sm focus:border-amber-500 focus:ring focus:ring-amber-200 focus:ring-opacity-50 transition py-2.5 sm:py-3">
                     <option value="">Todos los estados</option>

@@ -26,10 +26,6 @@ class InventoryMovementController extends Controller
         $query = InventoryMovement::forLedger()->with(['ingredient', 'user', 'orderStateChange'])
             ->latest()->orderByDesc('id');
 
-        if ($request->filled('type') && $request->type !== 'all') {
-            $query->forDisplayType($request->string('type')->toString());
-        }
-
         if ($request->filled('search')) {
             $query->where(function ($q) use ($request) {
                 $q->whereHas('ingredient', function ($ingredientQuery) use ($request) {
@@ -57,6 +53,15 @@ class InventoryMovementController extends Controller
             }
         }
 
+        $totalMovements = (clone $query)->count();
+        $entryMovements = (clone $query)->forDisplayType('entrada')->count();
+        $lossMovements = (clone $query)->forDisplayType('merma')->count();
+        $saleMovements = (clone $query)->forDisplayType('venta')->count();
+
+        if ($request->filled('type') && $request->type !== 'all') {
+            $query->forDisplayType($request->string('type')->toString());
+        }
+
         $perPage = $request->integer('per_page', 20);
 
         if (! in_array($perPage, [10, 20, 50, 100])) {
@@ -64,11 +69,6 @@ class InventoryMovementController extends Controller
         }
 
         $movements = $query->paginate($perPage)->withQueryString();
-
-        $totalMovements = InventoryMovement::forLedger()->count();
-        $entryMovements = InventoryMovement::where('type', 'entrada')->count();
-        $lossMovements = InventoryMovement::forLedger()->where('type', 'merma')->count();
-        $saleMovements = InventoryMovement::forDisplayType('venta')->count();
 
         return view('inventory_movements.index', compact(
             'ingredients',

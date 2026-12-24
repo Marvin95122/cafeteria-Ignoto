@@ -32,6 +32,7 @@ class CashRegisterController extends Controller
             [$orders, $expenses] = $this->entries($activeRegister);
             $stats = CashRegisterTotals::for($activeRegister, $orders, $expenses);
         }
+        $visibleOrders = $this->filterTickets($request, $orders);
         $statusFilter = $request->input('status', 'cerrada');
         $request->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d']);
         $from = $request->input('from');
@@ -48,7 +49,7 @@ class CashRegisterController extends Controller
             : null;
 
         return view('cash_registers.index', compact(
-            'activeRegister', 'stats', 'expenses', 'history', 'orders', 'statusFilter', 'from', 'to', 'unassigned'
+            'activeRegister', 'stats', 'expenses', 'history', 'orders', 'visibleOrders', 'statusFilter', 'from', 'to', 'unassigned'
         ) + ['salesPoints' => $stats['sales_points'] ?? 0]);
     }
 
@@ -57,6 +58,7 @@ class CashRegisterController extends Controller
         CashAuthorization::requireActive($request);
         $cashRegister->load(['user', 'closedBy']);
         [$orders, $expenses] = $this->entries($cashRegister);
+        $visibleOrders = $this->filterTickets($request, $orders);
         $stats = CashRegisterTotals::for($cashRegister, $orders, $expenses);
         $start = $cashRegister->opened_at;
         $end = $cashRegister->closed_at ?? now();
@@ -64,8 +66,15 @@ class CashRegisterController extends Controller
         $payoutRegister = CashRegister::onlyOpen();
 
         return view('cash_registers.show', compact(
-            'cashRegister', 'expenses', 'orders', 'stats', 'start', 'end', 'adjustments', 'payoutRegister'
+            'cashRegister', 'expenses', 'orders', 'visibleOrders', 'stats', 'start', 'end', 'adjustments', 'payoutRegister'
         ));
+    }
+
+    private function filterTickets(Request $request, \Illuminate\Support\Collection $orders): \Illuminate\Support\Collection
+    {
+        return in_array($request->tickets, ['completado', 'cancelado'], true)
+            ? $orders->where('status', $request->tickets)
+            : $orders;
     }
 
     private function entries(CashRegister $register): array

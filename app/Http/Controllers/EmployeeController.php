@@ -20,6 +20,13 @@ class EmployeeController extends Controller
             });
         }
 
+        $totalUsers = (clone $query)->count();
+        $activeUsers = (clone $query)->where('active', true)->count();
+        $inactiveUsers = (clone $query)->where('active', false)->count();
+        $adminUsers = (clone $query)->where('role', 'admin')->count();
+        $managerUsers = (clone $query)->where('role', 'gerente')->count();
+        $employeeUsers = (clone $query)->where('role', 'empleado')->count();
+
         if ($request->filled('status')) {
             if ($request->status === 'active') {
                 $query->where('active', true);
@@ -41,13 +48,6 @@ class EmployeeController extends Controller
         }
 
         $employees = $query->paginate($perPage)->withQueryString();
-
-        $totalUsers = User::count();
-        $activeUsers = User::where('active', true)->count();
-        $inactiveUsers = User::where('active', false)->count();
-        $adminUsers = User::where('role', 'admin')->count();
-        $managerUsers = User::where('role', 'gerente')->count();
-        $employeeUsers = User::where('role', 'empleado')->count();
 
         return view('employees.index', compact(
             'employees',

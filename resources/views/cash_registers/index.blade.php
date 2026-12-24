@@ -338,15 +338,11 @@
                         </p>
                     </div>
 
-                    <div class="flex flex-wrap gap-2">
-                        <span class="px-3 py-1 rounded-full bg-white border border-green-100 text-green-700 text-xs font-bold">
-                            {{ $stats['orders_count'] }} activa(s)
-                        </span>
-
-                        <span class="px-3 py-1 rounded-full bg-white border border-red-100 text-red-700 text-xs font-bold">
-                            {{ $stats['cancelled_orders_count'] }} cancelada(s)
-                        </span>
-                    </div>
+                </div>
+                <div id="tickets" class="flex flex-wrap gap-2 p-3 text-xs font-bold text-stone-700">
+                    <x-summary-filter :keys="['tickets']" anchor="tickets" class="bg-stone-100 px-3 py-3">Todos ({{ $stats['total_tickets'] }})</x-summary-filter>
+                    <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'completado']" anchor="tickets" class="bg-green-50 px-3 py-3">Activos ({{ $stats['orders_count'] }})</x-summary-filter>
+                    <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'cancelado']" anchor="tickets" class="bg-red-50 px-3 py-3">Cancelados ({{ $stats['cancelled_orders_count'] }})</x-summary-filter>
                 </div>
                 <div class="max-h-[520px] overflow-auto" tabindex="0" role="region" aria-label="Tickets del turno">
                     <table class="w-full min-w-[510px] text-left text-sm">
@@ -359,7 +355,7 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-stone-200">
-                            @forelse($orders as $order)
+                            @forelse($visibleOrders as $order)
                                 <tr class="hover:bg-stone-50 {{ $order->status === 'cancelado' ? 'bg-red-50/50 opacity-75' : '' }}">
                                     <td class="px-4 py-3">
                                         <span class="block font-bold {{ $order->status === 'cancelado' ? 'line-through text-red-500' : 'text-stone-800' }}">#{{ $order->id }} - {{ $order->created_at?->format('h:i A') }}</span>
@@ -441,7 +437,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="4" class="px-4 py-8 text-center text-stone-400 italic">No hay ventas en este turno.</td></tr>
+                                <tr><td colspan="4" class="px-4 py-8 text-center text-stone-400 italic">No hay tickets para esta selección.</td></tr>
                             @endforelse
                         </tbody>
                     </table>

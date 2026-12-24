@@ -193,7 +193,7 @@
         </div>
 
         <div class="bg-white p-4 sm:p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200">
-            <p class="text-sm font-bold text-stone-500">Tickets del corte</p>
+            <a href="#tickets" class="text-sm font-bold text-amber-800 underline">Tickets del corte</a>
 
             <h3 class="text-xl sm:text-2xl font-black text-stone-800 mt-1">
                 {{ $stats['total_tickets'] }}
@@ -388,11 +388,12 @@
                     </p>
                 </div>
 
-                <span class="px-3 py-1 rounded-full bg-white border border-green-100 text-green-700 text-xs font-bold">
-                    {{ $stats['orders_count'] }} activo(s)
-                </span>
             </div>
-
+            <div id="tickets" class="flex flex-wrap gap-2 p-3 text-xs font-bold text-stone-700">
+                <x-summary-filter :keys="['tickets']" anchor="tickets" class="bg-stone-100 px-3 py-3">Todos ({{ $stats['total_tickets'] }})</x-summary-filter>
+                <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'completado']" anchor="tickets" class="bg-green-50 px-3 py-3">Activos ({{ $stats['orders_count'] }})</x-summary-filter>
+                <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'cancelado']" anchor="tickets" class="bg-red-50 px-3 py-3">Cancelados ({{ $stats['cancelled_orders_count'] }})</x-summary-filter>
+            </div>
             <div class="max-h-[560px] overflow-auto custom-scrollbar" tabindex="0" role="region" aria-label="Tickets del corte">
                 <table class="w-full min-w-[510px] text-left text-sm">
                     <thead class="bg-white text-stone-500 uppercase text-xs sticky top-0 z-10 shadow-sm">
@@ -405,7 +406,7 @@
                     </thead>
 
                     <tbody class="divide-y divide-stone-100">
-                        @forelse($orders as $order)
+                        @forelse($visibleOrders as $order)
                             <tr class="hover:bg-stone-50 {{ $order->status === 'cancelado' ? 'bg-red-50/40' : '' }}">
                                 <td class="px-4 py-3">
                                     <p class="font-bold {{ $order->status === 'cancelado' ? 'text-red-600 line-through' : 'text-stone-800' }}">

@@ -10,11 +10,16 @@ class CategoryController extends Controller
     public function index(Request $request)
     {
         $query = Category::withCount('products')
-            ->orderBy('name');
+            ->orderBy('name')->orderBy('id');
 
         if ($request->filled('search')) {
             $query->whereLike('name', '%' . $request->search . '%');
         }
+
+        $totalCategories = (clone $query)->count();
+        $activeCategories = (clone $query)->where('active', true)->count();
+        $inactiveCategories = (clone $query)->where('active', false)->count();
+        $categoriesWithProducts = (clone $query)->has('products')->count();
 
         if ($request->filled('status')) {
             if ($request->status === 'active') {
@@ -26,6 +31,10 @@ class CategoryController extends Controller
             }
         }
 
+        if ($request->status === 'products') {
+            $query->has('products');
+        }
+
         $perPage = $request->integer('per_page', 12);
 
         if (! in_array($perPage, [8, 12, 24, 48])) {
@@ -33,11 +42,6 @@ class CategoryController extends Controller
         }
 
         $categories = $query->paginate($perPage)->withQueryString();
-
-        $totalCategories = Category::count();
-        $activeCategories = Category::where('active', true)->count();
-        $inactiveCategories = Category::where('active', false)->count();
-        $categoriesWithProducts = Category::has('products')->count();
 
         return view('categories.index', compact(
             'categories',

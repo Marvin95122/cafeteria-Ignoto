@@ -15,7 +15,15 @@
     <details class="report-panel">
         <summary>Otros indicadores de caja</summary>
         <dl class="report-context mt-3">
-            <div><dt>Cortes registrados</dt><dd>{{ $totalCuts }} · {{ $closedCuts }} cerrados · {{ $openCuts }} abiertos</dd></div>
+            <div><dt>Cortes registrados</dt><dd class="flex flex-wrap gap-2">
+                <x-summary-filter class="px-2 py-3">{{ $statusFilter === 'todas' ? "Todos ($totalCuts)" : 'Ver todos' }}</x-summary-filter>
+                @if($statusFilter !== 'abierta')
+                    <x-summary-filter :filter="['status' => 'cerrada']" class="px-2 py-3">{{ $closedCuts }} cerrados</x-summary-filter>
+                @endif
+                @if($statusFilter !== 'cerrada')
+                    <x-summary-filter :filter="['status' => 'abierta']" class="px-2 py-3">{{ $openCuts }} abiertos</x-summary-filter>
+                @endif
+            </dd></div>
             <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja</dd></div>
             <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }}</dd></div>
             <div><dt>Ventas en efectivo</dt><dd>${{ number_format($salesCashTotal, 2) }}</dd></div>
