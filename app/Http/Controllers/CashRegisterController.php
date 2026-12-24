@@ -7,6 +7,7 @@ use App\Models\Expense;
 use App\Models\Order;
 use App\Services\CashRegisterTotals;
 use App\Services\ChangeOrderState;
+use App\Services\RecordCashMovement;
 use App\Support\CashAuthorization;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
@@ -79,6 +80,8 @@ class CashRegisterController extends Controller
 
     private function entries(CashRegister $register): array
     {
+        $register->load('movements.user');
+
         return [
             $register->orders()->with(['user', 'discountAuthorizer', 'customer', 'canceller', 'items.product', 'items.consumptions', 'inventoryManifest',
                 'stateChanges.user', 'stateChanges.pointMovements', 'latestStateChange', 'refunds.requester', 'refunds.resolution.user'])
@@ -112,6 +115,27 @@ class CashRegisterController extends Controller
                 }
             });
         }, 'Caja abierta correctamente.');
+    }
+
+    public function storeMovement(Request $request, RecordCashMovement $service, ?int $movement = null)
+    {
+        $rules = [
+            'cash_register_id' => 'required|integer|min:1',
+            'request_key' => 'required|uuid',
+        ];
+        if ($movement === null) {
+            $rules += [
+                'type' => 'required|in:ingreso,egreso,traspaso',
+                'method' => 'required|in:efectivo,tarjeta',
+                'amount' => ['required', Decimal::rule(min: 1)],
+                'concept' => 'required|string|max:120',
+            ];
+        }
+
+        $data = CashAuthorization::confirm($request, $rules, 'reason', $movement !== null);
+
+        return $this->mutate($request, fn () => $service->execute($request->user(), $data, $movement),
+            $movement === null ? 'Movimiento registrado.' : 'Reverso registrado en el turno.');
     }
 
     public function storeExpense(Request $request)

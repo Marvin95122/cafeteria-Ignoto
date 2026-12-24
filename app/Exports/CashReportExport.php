@@ -30,6 +30,9 @@ class CashReportExport implements WithMultipleSheets
                 'Flujo neto de efectivo',
                 'Reembolsos en efectivo',
                 'Reembolsos con tarjeta',
+                'Movimientos de efectivo',
+                'Movimientos de tarjeta',
+                'Saldo interno de tarjeta',
             ]),
             ReportWorkbookSheets::comparison($this->data),
 
@@ -63,10 +66,13 @@ class CashReportExport implements WithMultipleSheets
                     'Gastos activos',
                     'Gastos cancelados',
                     'Correcciones',
-                    'Notas'
+                    'Notas',
+                    'Movimientos efectivo',
+                    'Movimientos tarjeta',
+                    'Saldo interno de tarjeta',
                 ],
                 $this->cutRows(),
-                array_fill_keys(['G', 'H', 'I', 'J', 'K', 'L', 'M', 'N'], SalesReportArraySheet::MONEY)
+                array_fill_keys(['G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'U', 'V', 'W'], SalesReportArraySheet::MONEY)
             ),
 
             new SalesReportArraySheet(
@@ -94,6 +100,16 @@ class CashReportExport implements WithMultipleSheets
                 ['Confirmado', 'Registro', 'Ticket', 'Corte de origen', 'Turno de registro', 'Método', 'Importe', 'Responsable', 'Referencia'],
                 $this->refundRows(),
                 ['G' => SalesReportArraySheet::MONEY]
+            ),
+            new SalesReportArraySheet(
+                'Movimientos de turno',
+                ['Registro', 'Corte', 'Fecha', 'Operación', 'Concepto', 'Motivo', 'Responsable', 'Importe', 'Efectivo', 'Tarjeta'],
+                $this->data['movementEntries']->map(fn ($entry) => [
+                    '#'.$entry->id, '#'.$entry->cash_register_id, $entry->created_at->format('d/m/Y H:i:s'),
+                    $entry->label(), $entry->concept, $entry->reason, $entry->user->name,
+                    $entry->amount_cents / 100, $entry->delta('efectivo') / 100, $entry->delta('tarjeta') / 100,
+                ])->all(),
+                array_fill_keys(['H', 'I', 'J'], SalesReportArraySheet::MONEY)
             ),
         ];
     }
@@ -137,7 +153,7 @@ class CashReportExport implements WithMultipleSheets
             ['Ventas con puntos', $this->money($this->data['salesPointsTotal']), 'Valor canjeado con puntos VIP'],
 
             ['Gastos activos', $this->money($this->data['expensesTotal']), 'Gastos activos asociados a los cortes'],
-            ['Flujo neto de efectivo', $this->money($this->data['cashFlow']), 'Cobros en efectivo - salidas de caja'],
+            ['Flujo neto de efectivo', $this->money($this->data['cashFlow']), 'Cobros en efectivo - salidas de caja + movimientos de efectivo'],
             ['Reembolsos en efectivo', $this->money((float) $this->data['cashRefundTotal']), 'Por fecha de confirmación; la salida pertenece al turno que pagó.'],
             ['Reembolsos con tarjeta', $this->money((float) $this->data['cardRefundTotal']), 'Por fecha de confirmación; reversión en terminal externa.'],
 
@@ -148,6 +164,9 @@ class CashReportExport implements WithMultipleSheets
             ['Cortes con faltante', $this->data['cutsWithNegativeDifference'], 'Diferencia menor a cero'],
             ['Cortes sin diferencia', $this->data['cutsWithoutDifference'], 'Diferencia igual a cero'],
 
+            ['Movimientos de efectivo', (float) $this->data['movementCash'], 'Efecto neto de ingresos, egresos, traspasos y reversos'],
+            ['Movimientos de tarjeta', (float) $this->data['movementCard'], 'Efecto neto sobre el control interno'],
+            ['Saldo interno de tarjeta', (float) $this->data['cardBalance'], 'Ventas completadas con tarjeta más movimientos'],
             ['Correcciones administrativas', $this->data['adjustmentsCount'], 'Cambios auditados en cortes'],
             ['Interpretación', $this->data['executiveSummary'], 'Resumen ejecutivo automático'],
         ];
@@ -194,6 +213,9 @@ class CashReportExport implements WithMultipleSheets
                 $row['cancelled_expenses_count'],
                 $row['adjustments_count'],
                 $row['notes'] ?? '',
+                $row['movement_cash_cents'] / 100,
+                $row['movement_card_cents'] / 100,
+                $row['card_balance_cents'] / 100,
             ])
             ->values()
             ->all();

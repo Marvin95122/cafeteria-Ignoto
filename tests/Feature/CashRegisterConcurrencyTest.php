@@ -188,6 +188,46 @@ class CashRegisterConcurrencyTest extends TestCase
         $this->record('ajustes VIP simultáneos sobre la misma versión', $responses, ['points' => 12, 'version' => 1]);
     }
 
+    #[DataProvider('writeOrder')]
+    public function test_shift_lock_serializes_movement_and_close(bool $movementFirst): void
+    {
+        $deposit = [$this->admin, 'POST', '/caja/movimientos', [
+            'cash_register_id' => $this->register->id, 'admin_password' => $this->password,
+            'type' => 'ingreso', 'method' => 'efectivo', 'amount' => '9.99',
+            'concept' => 'Fondo extra', 'reason' => 'Prueba de cierre',
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ]];
+        $amount = $movementFirst ? '110.24' : '100.25';
+        $close = [$this->secondAdmin, 'POST', '/caja/cerrar', [
+            'cash_register_id' => $this->register->id, 'actual_amount' => $amount,
+        ]];
+        $responses = $movementFirst ? $this->race($deposit, $close) : $this->race($close, $deposit);
+        $this->assertSame([200, $movementFirst ? 200 : 422], array_column($responses, 'status'));
+        $this->assertDatabaseCount('cash_movements', $movementFirst ? 1 : 0);
+        $this->assertSame($amount, $this->register->fresh()->closing_snapshot['expected_amount']);
+    }
+
+    public function test_two_transfers_cannot_spend_the_same_cash_or_repeat_a_request(): void
+    {
+        $data = [
+            'cash_register_id' => $this->register->id, 'admin_password' => $this->password,
+            'type' => 'traspaso', 'method' => 'efectivo', 'amount' => '80.25',
+            'concept' => 'Control interno', 'reason' => 'Prueba de concurrencia',
+            'request_key' => (string) \Illuminate\Support\Str::uuid(),
+        ];
+        $responses = $this->race(
+            [$this->admin, 'POST', '/caja/movimientos', $data],
+            [$this->secondAdmin, 'POST', '/caja/movimientos', array_replace($data, ['request_key' => (string) \Illuminate\Support\Str::uuid()])],
+        );
+        $this->assertSame([200, 422], array_column($responses, 'status'));
+        $this->assertDatabaseCount('cash_movements', 1);
+        $stats = \App\Services\CashRegisterTotals::for($this->register->fresh());
+        $this->assertSame('20.00', $stats['expected_cash']);
+        $this->assertSame(8025, $stats['card_balance_cents']);
+        $this->postJson('/caja/movimientos', $data)->assertJsonValidationErrors('request_key');
+        $this->record('traspasos que compiten por el efectivo', $responses, ['efectivo' => '20.00', 'tarjeta' => '80.25']);
+    }
+
     public function test_simultaneous_cash_cancellations_create_only_one_expense(): void
     {
         $order = $this->monetarySale('efectivo');

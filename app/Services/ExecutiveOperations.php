@@ -188,7 +188,7 @@ final class ExecutiveOperations
         $metrics = [
             'income' => $this->metric('Ingresos reales', $sales['realIncome'], 'money', 'Ventas completadas en efectivo y tarjeta'),
             'orders' => $this->metric('Tickets completados', $sales['completedOrdersCount'], 'count', 'Ventas POS por fecha de creación'),
-            'cash' => $this->metric('Flujo neto de efectivo', $cash['cashFlow'], 'money', 'Cobros menos salidas de los turnos seleccionados'),
+            'cash' => $this->metric('Flujo neto de efectivo', $cash['cashFlow'], 'money', 'Cobros menos salidas más movimientos de efectivo de los turnos seleccionados'),
             'vip' => $vip['buyers'],
         ];
         if (! $details) {

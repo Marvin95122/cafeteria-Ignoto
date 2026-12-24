@@ -195,10 +195,12 @@
                 </h3>
 
                 <p class="text-xs text-amber-200 mt-1">
-                    Fondo + cobros en efectivo − salidas
+                    Fondo + cobros − salidas + movimientos de efectivo
                 </p>
             </div>
         </div>
+
+        @include('cash_registers.movements', ['register' => $activeRegister, 'editable' => true])
 
         {{-- ACCIONES PRINCIPALES --}}
         <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -650,7 +652,7 @@
                             </td>
 
                             <td class="px-4 sm:px-6 py-3 sm:py-4 text-right font-bold text-stone-800">
-                                ${{ number_format($reg->expected_amount ?? 0, 2) }}
+                                ${{ number_format($reg->id === $activeRegister?->id ? $stats['expected_cash'] : ($reg->expected_amount ?? 0), 2) }}
                             </td>
 
                             <td class="px-4 sm:px-6 py-3 sm:py-4 text-right font-bold text-blue-700">

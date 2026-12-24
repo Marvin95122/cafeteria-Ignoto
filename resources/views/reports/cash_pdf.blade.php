@@ -352,7 +352,7 @@
                         <div class="metric-value {{ $cashFlow < 0 ? 'red' : 'blue' }}">
                             ${{ number_format($cashFlow, 2) }}
                         </div>
-                        <div class="metric-help">Cobros en efectivo - salidas de caja</div>
+                        <div class="metric-help">Cobros en efectivo - salidas de caja + movimientos de efectivo</div>
                     </td>
 
                     <td>
@@ -673,6 +673,8 @@
         </tbody>
     </table>
 
+
+    @include('reports.movement-rows', ['pdfMovements' => true])
 
     @include('reports.refund-rows', ['pdfRefunds' => true])
 </div>

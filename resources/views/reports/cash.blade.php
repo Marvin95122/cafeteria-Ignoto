@@ -13,6 +13,18 @@
     @include('reports.partials.comparison')
 
     <details class="report-panel">
+        <summary>Movimientos de turno ({{ $movementEntries->count() }})</summary>
+        <dl class="report-context mt-3">
+            <div><dt>Movimientos de efectivo</dt><dd>${{ $movementCash }}</dd></div>
+            <div><dt>Movimientos de tarjeta</dt><dd>${{ $movementCard }}</dd></div>
+            <div><dt>Saldo interno de tarjeta</dt><dd>${{ $cardBalance }}</dd></div>
+        </dl>
+        <div class="max-h-96 overflow-auto mt-3" tabindex="0" role="region" aria-label="Movimientos de turno">
+            @include('reports.movement-rows')
+        </div>
+    </details>
+
+    <details class="report-panel">
         <summary>Otros indicadores de caja</summary>
         <dl class="report-context mt-3">
             <div><dt>Cortes registrados</dt><dd class="flex flex-wrap gap-2">
@@ -24,7 +36,7 @@
                     <x-summary-filter :filter="['status' => 'abierta']" class="px-2 py-3">{{ $openCuts }} abiertos</x-summary-filter>
                 @endif
             </dd></div>
-            <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja</dd></div>
+            <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja + movimientos de efectivo</dd></div>
             <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }}</dd></div>
             <div><dt>Ventas en efectivo</dt><dd>${{ number_format($salesCashTotal, 2) }}</dd></div>
             <div><dt>Tickets</dt><dd>{{ $completedOrdersCount }} completados · {{ $cancelledOrdersCount }} cancelados</dd></div>

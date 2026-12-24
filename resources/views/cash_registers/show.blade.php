@@ -205,6 +205,8 @@
         </div>
     </div>
 
+    @include('cash_registers.movements', ['register' => $cashRegister, 'editable' => false])
+
     {{-- NOTAS --}}
     <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-5">
         <h3 class="font-bold text-stone-800 mb-2">

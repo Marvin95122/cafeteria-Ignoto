@@ -199,6 +199,7 @@ class EmployeeController extends Controller
         }
 
         if (\App\Models\OrderStateChange::where('user_id', $user->id)->exists()
+            || \App\Models\CashMovement::where('user_id', $user->id)->exists()
             || \App\Models\CashRegisterAdjustment::where('user_id', $user->id)->exists()
             || \App\Models\CashRegister::where('closed_by', $user->id)->exists()) {
             return back()->with('error', 'La cuenta tiene intervenciones registradas en tickets o cortes.');
