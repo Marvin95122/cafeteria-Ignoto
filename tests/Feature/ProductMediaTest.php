@@ -37,6 +37,21 @@ class ProductMediaTest extends TestCase
         $this->assertSame($disk->get($product->image), $response->streamedContent());
     }
 
+    public function test_rejected_product_update_leaves_the_prior_photo_intact(): void
+    {
+        $this->createSaleFixtures();
+        $disk = Storage::fake('public');
+        $this->actingAs(User::factory()->create(['role' => 'gerente', 'active' => true]));
+        $product = $this->manualProduct();
+        $path = UploadedFile::fake()->image('original.jpg')->store('products', 'public');
+        $product->update(['image' => $path]);
+        $this->put(route('products.update', $product), [
+            'image' => UploadedFile::fake()->image('segunda.jpg'), 'price' => '-1',
+        ])->assertSessionHasErrors('price');
+        $this->assertSame($path, $product->refresh()->image);
+        $this->assertSame([$path], $disk->allFiles('products'));
+    }
+
     public function test_legacy_paths_are_scoped_to_product_images(): void
     {
         $this->createSaleFixtures();

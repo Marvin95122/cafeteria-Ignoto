@@ -678,6 +678,8 @@
             || a.dataset.order - b.dataset.order);
         grid.append(...cards);
         applyProductFilters();
+        grid.parentElement.scrollTop = 0;
+        document.getElementById('app-content').scrollTop = 0;
     }
 
     function filterProducts() {
