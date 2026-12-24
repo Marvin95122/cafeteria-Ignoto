@@ -19,53 +19,6 @@
         </dl>
     </div>
 
-    @if($editable)
-        @php($retry = old('request_key') && !old('correction') && !$errors->has('request_key') && old('cash_register_id') == $register->id)
-        <details class="mt-4" @if($retry) open @endif>
-            <summary class="cursor-pointer rounded-xl bg-amber-50 text-amber-900 font-bold text-sm px-4 py-3">
-                Registrar ingreso, egreso o traspaso
-            </summary>
-            <form action="{{ route('cash_registers.movements.store') }}" method="POST" id="movement-form"
-                  class="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3 text-sm font-semibold text-stone-700"
-                  onsubmit="this.querySelector('button').disabled = true">
-                @csrf
-                <input type="hidden" name="cash_register_id" value="{{ $register->id }}">
-                <input type="hidden" name="request_key" value="{{ $retry ? old('request_key') : \Illuminate\Support\Str::uuid() }}">
-                <label>Operación
-                    <select name="type" class="{{ $input }}" required>
-                        <option value="">Elegir operación</option>
-                        <option value="ingreso" @selected($retry && old('type') === 'ingreso')>Ingreso extraordinario</option>
-                        <option value="egreso" @selected($retry && old('type') === 'egreso')>Egreso por retiro</option>
-                        <option value="traspaso" @selected($retry && old('type') === 'traspaso')>Traspaso al otro medio</option>
-                    </select>
-                </label>
-                <label>Medio (origen del traspaso)
-                    <select name="method" class="{{ $input }}" required>
-                        <option value="">Elegir medio</option>
-                        <option value="efectivo" @selected($retry && old('method') === 'efectivo')>Efectivo</option>
-                        <option value="tarjeta" @selected($retry && old('method') === 'tarjeta')>Tarjeta</option>
-                    </select>
-                </label>
-                <label>Importe en pesos
-                    <input type="number" name="amount" value="{{ $retry ? old('amount') : '' }}" min="0.01" max="99999999.99" step="0.01" inputmode="decimal" required class="{{ $input }}">
-                </label>
-                <label>Concepto
-                    <input name="concept" maxlength="120" required value="{{ $retry ? old('concept') : '' }}" class="{{ $input }}">
-                </label>
-                <label>Motivo
-                    <input name="reason" minlength="5" maxlength="255" required value="{{ $retry ? old('reason') : '' }}" class="{{ $input }}">
-                </label>
-                <label>Tu contraseña
-                    <input type="password" name="admin_password" autocomplete="current-password" required class="{{ $input }}">
-                </label>
-                <div class="sm:col-span-2 xl:col-span-3 flex flex-wrap items-center justify-between gap-3">
-                    <p class="text-xs font-normal">Para compras o gastos operativos usa «Registrar gasto».</p>
-                    <button class="rounded-xl px-5 py-3 font-bold text-white bg-amber-800 hover:bg-amber-900 disabled:opacity-50">Registrar movimiento</button>
-                </div>
-            </form>
-        </details>
-    @endif
-
     @if($movements->isNotEmpty())
         <div class="mt-3 max-h-96 overflow-y-auto divide-y divide-stone-200 text-sm">
             @foreach($movements as $entry)

@@ -209,17 +209,25 @@
                     Acciones del turno
                 </h3>
                 <p class="text-sm text-stone-500 mt-1">
-                    Registra gastos o realiza el corte cuando finalice el turno.
+                    Registra gastos y movimientos o realiza el corte cuando finalice el turno.
                 </p>
             </div>
 
-            <div class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+            <div class="flex flex-col sm:flex-row sm:flex-wrap gap-3 w-full lg:w-auto lg:justify-end">
                 <button onclick="document.getElementById('modal-expense').classList.remove('hidden')" 
                         class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 font-bold py-3 px-5 sm:px-6 rounded-xl shadow-sm transition">
                     <span>💸</span>
                     Registrar gasto
                 </button>
                 
+                <button type="button" id="open-movement-modal" x-data
+                        x-on:click="$dispatch('open-modal', 'Registrar movimiento')"
+                        aria-haspopup="dialog" aria-controls="modal-movement"
+                        class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-100 border border-amber-200 text-amber-900 hover:bg-amber-200 font-bold py-3 px-5 sm:px-6 rounded-xl shadow-sm transition focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                    <span aria-hidden="true">⇄</span>
+                    Registrar movimiento
+                </button>
+
                 <button onclick="document.getElementById('modal-close').classList.remove('hidden')" 
                         class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-800 hover:bg-amber-900 text-white font-bold py-3 px-5 sm:px-6 rounded-xl shadow-md transition">
                     <span>🔐</span>
@@ -446,6 +454,8 @@
                 </div>
             </div>
         </div>
+
+        @include('cash_registers.movement-dialog', ['register' => $activeRegister])
 
         {{-- MODALES DE GASTO Y CIERRE --}}
         <div id="modal-expense" class="fixed inset-0 bg-stone-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">

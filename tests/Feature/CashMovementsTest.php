@@ -57,6 +57,76 @@ class CashMovementsTest extends TestCase
         $this->assertSame($card, $stats['card_balance_cents']);
     }
 
+    public function test_movement_dialog_is_only_available_in_the_open_turn_actions(): void
+    {
+        $page = $this->get(route('cash_registers.index'))->assertOk()
+            ->assertSee('id="open-movement-modal"', false)
+            ->assertSee('aria-haspopup="dialog"', false)
+            ->assertSee('id="modal-movement"', false)
+            ->assertSee('id="movement-form"', false)
+            ->assertSee('Registrar gasto')
+            ->assertSee('Hacer corte de caja')
+            ->assertDontSee('Registrar ingreso, egreso o traspaso');
+
+        $document = new \DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//*[@id="modal-movement"]//form[@id="movement-form"]')->length);
+        $this->assertStringContainsString('open: false', $document->getElementById('modal-movement')->getAttribute('x-data'));
+        $this->assertSame(2, $xpath->query('//*[@id="movement-form"]//input[@type="radio" and @name="method"]')->length);
+
+        $manager = User::factory()->create(['role' => 'gerente', 'active' => true]);
+        $this->actingAs($manager)->get(route('cash_registers.index'))->assertOk()
+            ->assertSee('id="open-movement-modal"', false);
+
+        $this->actingAs($this->admin)->postJson(route('cash_registers.close'), [
+            'cash_register_id' => $this->shift->id, 'actual_amount' => '100.10',
+        ])->assertOk();
+        $this->get(route('cash_registers.index'))->assertOk()
+            ->assertDontSee('id="open-movement-modal"', false)->assertDontSee('id="movement-form"', false);
+        $this->get(route('cash_registers.show', $this->shift))->assertOk()
+            ->assertDontSee('id="movement-form"', false)->assertDontSee('id="modal-movement"', false);
+    }
+
+    public function test_movement_dialog_reopens_after_validation_without_retaining_the_password(): void
+    {
+        $index = route('cash_registers.index');
+        $url = route('cash_registers.movements.store');
+        $wrongPassword = Str::random(24);
+        $payload = $this->payload(['admin_password' => $wrongPassword]);
+
+        $this->from($index)->post($url, $payload)->assertRedirect($index)
+            ->assertSessionHasErrors('admin_password')
+            ->assertSessionHasInput('request_key', $payload['request_key']);
+        $this->assertNull(session()->getOldInput('admin_password'));
+        $this->assertDatabaseCount('cash_movements', 0);
+
+        $page = $this->get($index)->assertOk()->assertSee('La contraseña de confirmación es incorrecta.')
+            ->assertDontSee($wrongPassword);
+        $document = new \DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertStringContainsString('open: true', $document->getElementById('modal-movement')->getAttribute('x-data'));
+        $this->assertSame($payload['request_key'], $xpath->query('//*[@id="movement-form"]//input[@name="request_key"]')->item(0)->getAttribute('value'));
+        $this->assertSame('12.35', $xpath->query('//*[@id="movement-form"]//input[@name="amount"]')->item(0)->getAttribute('value'));
+        $this->assertSame(1, $xpath->query('//*[@id="movement-form"]//input[@name="method" and @value="efectivo" and @checked]')->length);
+        $this->assertSame('', $xpath->query('//*[@id="movement-form"]//input[@name="admin_password"]')->item(0)->getAttribute('value'));
+
+        $payload['admin_password'] = $this->password;
+        $this->from($index)->post($url, $payload)->assertRedirect($index);
+        $this->assertDatabaseCount('cash_movements', 1);
+        $this->checkBalances('87.75', 1235);
+
+        $this->from($index)->post($url, $payload)->assertRedirect($index)->assertSessionHasErrors('request_key');
+        $page = $this->get($index)->assertOk();
+        $document = new \DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertStringContainsString('open: false', $document->getElementById('modal-movement')->getAttribute('x-data'));
+        $this->assertNotSame($payload['request_key'], $xpath->query('//*[@id="movement-form"]//input[@name="request_key"]')->item(0)->getAttribute('value'));
+        $this->assertDatabaseCount('cash_movements', 1);
+    }
+
     public static function operations(): array
     {
         return [
