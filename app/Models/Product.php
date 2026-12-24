@@ -14,6 +14,7 @@ class Product extends Model
         'category_id',
         'price',
         'stock',
+        'minimum_stock',
         'image',
         'active',
         'use_dynamic_stock',
@@ -61,6 +62,11 @@ class Product extends Model
                 ? min(self::MAX_STOCK, intdiv($available, $required))
                 : 0;
         });
+    }
+
+    public function isLowStock(): bool
+    {
+        return (bool) $this->active && $this->calculated_stock <= (int) ($this->minimum_stock ?? 5);
     }
 
     public static function refreshRecipeStock(array $ingredientIds): void

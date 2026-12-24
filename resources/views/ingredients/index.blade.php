@@ -33,7 +33,8 @@
 
     {{-- TARJETAS RESUMEN --}}
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <a href="{{ route('ingredients.index') }}" aria-current="{{ !request('status') && !request('search') ? 'true' : 'false' }}"
+           class="block bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 transition {{ !request('status') && !request('search') ? 'ring-2 ring-amber-500' : '' }}">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -49,9 +50,10 @@
                     📦
                 </div>
             </div>
-        </div>
+        </a>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <a href="{{ route('ingredients.index', ['status' => 'active']) }}" aria-current="{{ request('status') === 'active' && !request('search') ? 'true' : 'false' }}"
+           class="block bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 transition {{ request('status') === 'active' && !request('search') ? 'ring-2 ring-amber-500' : '' }}">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -67,9 +69,10 @@
                     ✅
                 </div>
             </div>
-        </div>
+        </a>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <a href="{{ route('ingredients.index', ['status' => 'inactive']) }}" aria-current="{{ request('status') === 'inactive' && !request('search') ? 'true' : 'false' }}"
+           class="block bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 transition {{ request('status') === 'inactive' && !request('search') ? 'ring-2 ring-amber-500' : '' }}">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -85,9 +88,10 @@
                     ⏸️
                 </div>
             </div>
-        </div>
+        </a>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <a href="{{ route('ingredients.index', ['status' => 'low']) }}" aria-current="{{ request('status') === 'low' && !request('search') ? 'true' : 'false' }}"
+           class="block bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md focus-visible:ring-2 focus-visible:ring-amber-500 transition {{ request('status') === 'low' && !request('search') ? 'ring-2 ring-amber-500' : '' }}">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -103,7 +107,7 @@
                     {{ $lowStockIngredients > 0 ? '⚠️' : '🟢' }}
                 </div>
             </div>
-        </div>
+        </a>
     </div>
 
     {{-- FILTROS --}}
@@ -155,6 +159,8 @@
                     <option value="">Todos los estados</option>
                     <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Activos</option>
                     <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactivos</option>
+                    <option value="low" {{ request('status') === 'low' ? 'selected' : '' }}>Stock bajo</option>
+                    <option value="normal" {{ request('status') === 'normal' ? 'selected' : '' }}>Nivel estable</option>
                 </select>
 
                 <div id="loadingSpinner" class="hidden text-amber-600 justify-self-center">
@@ -202,7 +208,7 @@
                     <tbody class="divide-y divide-stone-100">
                         @foreach($ingredients as $ingredient)
                             @php
-                                $isLow = $ingredient->active && $ingredient->current_quantity < 500;
+                                $isLow = $ingredient->isLowStock();
                             @endphp
 
                             <tr class="hover:bg-stone-50 transition {{ !$ingredient->active ? 'opacity-75 bg-stone-50/60' : '' }}">
@@ -229,19 +235,20 @@
                                 <td class="px-5 py-4">
                                     <div class="flex flex-col gap-1">
                                         <span class="inline-flex w-fit px-3 py-1 rounded-full text-sm font-bold
-                                            {{ $isLow ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700' }}">
+                                            {{ !$ingredient->active ? 'bg-stone-100 text-stone-600' : ($isLow ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700') }}">
                                             {{ $ingredient->full_quantity }}
                                         </span>
 
                                         @if($isLow)
                                             <span class="text-xs text-red-500 font-bold">
-                                                Stock bajo
+                                                {{ $ingredient->inventoryBalance()?->isZero() ? 'Agotado' : 'Stock bajo' }}
                                             </span>
                                         @else
                                             <span class="text-xs text-stone-400">
-                                                Nivel estable
+                                                {{ $ingredient->active ? 'Nivel estable' : 'Sin alerta (inactivo)' }}
                                             </span>
                                         @endif
+                                        <span class="text-xs text-stone-500">Mínimo: {{ $ingredient->full_minimum_stock }}</span>
                                     </div>
                                 </td>
 
@@ -293,7 +300,7 @@
         <div class="md:hidden space-y-3">
             @foreach($ingredients as $ingredient)
                 @php
-                    $isLow = $ingredient->active && $ingredient->current_quantity < 500;
+                    $isLow = $ingredient->isLowStock();
                 @endphp
 
                 <div class="bg-white rounded-2xl shadow-sm border border-stone-100 p-4 relative overflow-hidden {{ !$ingredient->active ? 'opacity-75 bg-stone-50' : '' }}">
@@ -325,17 +332,17 @@
 
                     <div class="mt-4 flex flex-wrap gap-2">
                         <span class="inline-flex px-3 py-1 rounded-full text-xs font-bold
-                            {{ $isLow ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700' }}">
+                            {{ !$ingredient->active ? 'bg-stone-100 text-stone-600' : ($isLow ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700') }}">
                             {{ $ingredient->full_quantity }}
                         </span>
 
                         @if($isLow)
                             <span class="inline-flex px-3 py-1 rounded-full text-xs font-bold bg-red-50 text-red-600 border border-red-100">
-                                Stock bajo
+                                {{ $ingredient->inventoryBalance()?->isZero() ? 'Agotado' : 'Stock bajo' }}
                             </span>
                         @else
                             <span class="inline-flex px-3 py-1 rounded-full text-xs font-bold bg-stone-50 text-stone-500 border border-stone-100">
-                                Nivel estable
+                                {{ $ingredient->active ? 'Nivel estable' : 'Sin alerta (inactivo)' }}
                             </span>
                         @endif
 
@@ -350,6 +357,7 @@
                         @endif
                     </div>
 
+                    <p class="text-xs text-stone-500 mt-2">Mínimo: {{ $ingredient->full_minimum_stock }}</p>
                     <div class="mt-4 grid grid-cols-2 gap-2 text-xs">
                         <div class="rounded-xl bg-blue-50 text-blue-700 border border-blue-100 p-3">
                             <span class="font-black block">

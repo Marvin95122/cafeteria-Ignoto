@@ -186,11 +186,13 @@
                         </span>
                         
                         {{-- STOCK CALCULADO (Aquí está la corrección) --}}
-                        @if($product->calculated_stock <= 5)
+                        @if($product->isLowStock())
                             <span class="text-xs font-bold text-red-500 flex items-center gap-1 bg-red-50 px-2 py-0.5 rounded-full border border-red-100">
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-                                {{ $product->calculated_stock }}
+                                {{ $product->calculated_stock === 0 ? 'Agotado' : 'Stock bajo' }}
                             </span>
+                        @elseif($product->active)
+                            <span class="text-xs font-bold text-green-700 bg-green-50 px-2 py-0.5 rounded-full">Nivel estable</span>
                         @endif
                     </div>
 
@@ -216,6 +218,7 @@
                         @endif
                     </div>
                                         
+                    <p class="text-xs text-stone-500 mt-2">Stock mínimo: {{ $product->minimum_stock }} pza</p>
                     <p class="text-xl sm:text-2xl font-serif font-bold text-stone-900 mt-auto pt-3 sm:pt-4">
                         ${{ number_format($product->price, 2) }}
                     </p>

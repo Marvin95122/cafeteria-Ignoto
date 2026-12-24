@@ -102,7 +102,7 @@
                            step="0.01"
                            min="0"
                            name="current_quantity"
-                           value="{{ old('current_quantity', $ingredient->current_quantity) }}"
+                           value="{{ old('current_quantity', \App\Support\Decimal::compact($ingredient->current_quantity)) }}"
                            class="w-full rounded-xl border-stone-200 bg-stone-50 focus:ring-amber-500 focus:border-amber-500 py-2.5 sm:py-3 px-3 sm:px-4 text-sm sm:text-base transition"
                            required>
                     @if($ingredient->current_quantity >= 0)
@@ -134,6 +134,16 @@
                         Si eliges kg o L, el sistema volverá a convertirlo a unidad base.
                     </p>
                 </div>
+            </div>
+
+            <div>
+                <label for="minimum_stock" class="block text-sm font-bold text-stone-700 mb-2">Stock mínimo</label>
+                <input type="number" id="minimum_stock" name="minimum_stock" min="0" step="0.01"
+                       value="{{ old('minimum_stock', \App\Support\Decimal::compact($ingredient->minimum_stock)) }}"
+                       placeholder="Ej. 20"
+                       class="w-full rounded-xl border-stone-200 bg-stone-50 focus:ring-amber-500 focus:border-amber-500 py-2.5 sm:py-3 px-3 sm:px-4 text-sm sm:text-base"
+                       required>
+                <p class="text-xs text-stone-500 mt-1">Usa la misma unidad de medida seleccionada. Se mostrará una alerta cuando el stock sea igual o inferior a este límite.</p>
             </div>
 
             {{-- Estado --}}

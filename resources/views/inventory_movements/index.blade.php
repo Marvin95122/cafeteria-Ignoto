@@ -286,7 +286,7 @@
                                     <span class="text-sm text-stone-600">Ya consumido en la venta</span>
                                 @else
                                     <span class="text-sm font-black {{ $quantityClass }}">
-                                        {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                        {{ $movementSign }}{{ \App\Support\Decimal::compact($movement->quantity) }}
                                         <span class="text-xs font-normal text-stone-500">{{ $ingredientUnit }}</span>
                                     </span>
                                 @endif
@@ -410,7 +410,7 @@
                                 <p class="mt-1 text-xs font-bold text-stone-600">Ya consumido en la venta</p>
                             @else
                                 <p class="text-base font-black mt-1 {{ $quantityClass }}">
-                                    {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                    {{ $movementSign }}{{ \App\Support\Decimal::compact($movement->quantity) }}
                                     <span class="text-[11px] font-normal text-stone-500">{{ $ingredientUnit }}</span>
                                 </p>
                             @endif

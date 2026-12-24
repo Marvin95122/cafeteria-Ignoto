@@ -108,6 +108,7 @@ class ProductController extends Controller
                     'category_id' => $data['category_id'],
                     'price' => $data['price'],
                     'stock' => $dynamic ? 0 : $this->manualStock($product, $data),
+                    'minimum_stock' => $data['minimum_stock'] ?? $product->minimum_stock ?? 5,
                     'active' => $request->boolean('active'),
                     'use_dynamic_stock' => $dynamic,
                     'image' => $image ?? $previousImage,
@@ -159,6 +160,7 @@ class ProductController extends Controller
             'price' => ['required', Decimal::rule(max: Decimal::MAX_PRICE)],
             'active' => 'sometimes|boolean',
             'use_dynamic_stock' => 'sometimes|boolean',
+            'minimum_stock' => 'sometimes|required|integer|min:0|max:'.Product::MAX_STOCK,
         ];
 
         if ($dynamic) {
