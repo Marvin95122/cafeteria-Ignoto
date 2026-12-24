@@ -192,7 +192,7 @@ class CashMovementsTest extends TestCase
     public function test_cash_report_html_pdf_and_workbook_share_the_same_signed_values(): void
     {
         $this->postJson(route('cash_registers.movements.store'), $this->payload())->assertOk();
-        $report = $this->get(route('reports.cash'))->assertOk()->assertSee('Cambio interno')
+        $report = $this->get(route('reports.cash'))->assertOk()->assertSee('Cambio interno')->assertSee('Tarjeta interna')
             ->assertViewHas('movementCash', '-12.35')->assertViewHas('cardBalance', '12.35')
             ->assertViewHas('salesCashTotal', 0.0)->assertViewHas('expensesTotal', 0.0)->assertViewHas('expectedTotal', 87.75);
         $this->assertStringContainsString('Movimientos de efectivo $-12.35', view('reports.movement-rows', $report->original->getData() + ['pdfMovements' => true])->render());
@@ -207,6 +207,7 @@ class CashMovementsTest extends TestCase
             $this->assertSame(-12.35, $detail->getCell('I2')->getValue());
             $this->assertSame(12.35, $detail->getCell('J2')->getValue());
             $this->assertSame(87.75, $book->getSheetByName('Cortes')->getCell('L2')->getValue());
+            $this->assertSame(12.35, $book->getSheetByName('Cortes')->getCell('W2')->getValue());
         } finally {
             Cell::setValueBinder($binder);
             if (isset($book)) {

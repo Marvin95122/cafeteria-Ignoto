@@ -232,6 +232,7 @@
                         <th class="px-5 py-4">Corte</th>
                         <th class="px-5 py-4">Apertura / Cierre</th>
                         <th class="px-5 py-4">Usuarios</th>
+                        <th class="px-5 py-4 text-right">Tarjeta interna</th>
                         <th class="px-5 py-4 text-right">Esperado</th>
                         <th class="px-5 py-4 text-right">Contado</th>
                         <th class="px-5 py-4 text-right">Diferencia</th>
@@ -273,6 +274,9 @@
                                 </p>
                             </td>
 
+                            <td class="px-5 py-4 text-right font-bold">
+                                ${{ \App\Support\Decimal::format($row['card_balance_cents']) }}
+                            </td>
                             <td class="px-5 py-4 text-right font-black text-blue-700">
                                 ${{ number_format($row['expected_cash'], 2) }}
                             </td>
@@ -306,7 +310,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-10 text-center text-stone-400 italic">
+                            <td colspan="9" class="px-6 py-10 text-center text-stone-400 italic">
                                 No se encontraron cortes con los filtros seleccionados.
                             </td>
                         </tr>
