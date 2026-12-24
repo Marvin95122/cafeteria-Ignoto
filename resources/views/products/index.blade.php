@@ -151,8 +151,8 @@
             <div class="group bg-white rounded-2xl shadow-sm border border-stone-100 overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col min-w-0">
                 
                 <div class="relative h-40 sm:h-44 xl:h-48 overflow-hidden bg-stone-50 border-b border-stone-100 flex items-center justify-center">
-                    @if($product->image)
-                        <img src="{{ asset('storage/' . $product->image) }}" 
+                    @if($imageUrl = $product->imageUrl())
+                        <img src="{{ $imageUrl }}"
                             class="w-full h-full object-contain object-center p-2 sm:p-3 transform group-hover:scale-[1.03] transition duration-500"
                             alt="{{ $product->name }}">
                     @else

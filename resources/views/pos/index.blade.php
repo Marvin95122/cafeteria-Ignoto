@@ -40,10 +40,10 @@
         
         {{-- FILTROS COMPACTOS DEL POS --}}
         <div class="bg-white rounded-2xl shadow-sm border border-stone-100 px-3 py-2.5 mb-3 flex-none overflow-hidden">
-            <div class="flex flex-col gap-2 min-w-0 sm:flex-row sm:items-center">
+            <div class="flex flex-col gap-2 min-w-0 2xl:flex-row 2xl:items-center">
 
                 {{-- CATEGORÍAS --}}
-                <div class="flex-1 min-w-0 overflow-x-auto scrollbar-hide" id="category-filters">
+                <div class="2xl:flex-1 min-w-0 overflow-x-auto scrollbar-hide" id="category-filters">
                     <div class="flex items-center gap-1.5 sm:gap-2 w-max pb-0.5">
                         <button onclick="filterByCategory('all', event)"
                                 class="cat-btn active-cat px-3 sm:px-4 py-2 bg-amber-800 text-white text-sm font-bold rounded-full shadow-sm whitespace-nowrap transition">
@@ -60,27 +60,35 @@
                 </div>
 
                 {{-- BUSCADOR --}}
-                <div class="relative w-full sm:w-[230px] 2xl:w-[280px] shrink-0">
-                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-stone-400">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z">
-                            </path>
-                        </svg>
-                    </span>
+                <div class="flex flex-wrap gap-2 min-w-0">
+                    <div class="relative flex-1 min-w-[9rem] 2xl:w-[240px]">
+                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-stone-400">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z">
+                                </path>
+                            </svg>
+                        </span>
 
-                    <input type="text"
-                        id="posSearch"
-                        placeholder="Buscar producto..."
-                        onkeyup="filterProducts()"
-                        class="w-full pl-10 pr-9 border-stone-200 rounded-xl text-sm focus:border-amber-500 focus:ring-amber-200 py-2 bg-stone-50">
+                        <input type="text"
+                            id="posSearch"
+                            placeholder="Buscar producto..."
+                            oninput="filterProducts()"
+                            class="w-full pl-10 pr-9 border-stone-200 rounded-xl text-sm focus:border-amber-500 focus:ring-amber-200 py-2 bg-stone-50">
 
-                    <button type="button"
-                            onclick="clearProductSearch()"
-                            class="absolute inset-y-0 right-0 pr-3 flex items-center text-stone-400 hover:text-red-500 transition"
-                            title="Limpiar búsqueda">
-                        ✕
-                    </button>
+                        <button type="button"
+                                onclick="clearProductSearch()"
+                                class="absolute inset-y-0 right-0 pr-3 flex items-center text-stone-400 hover:text-red-500 transition"
+                                title="Limpiar búsqueda">
+                            ✕
+                        </button>
+                    </div>
+                    <select id="posSort" aria-label="Orden de productos" onchange="sortProducts(this.value)"
+                            class="min-w-0 max-w-full flex-auto sm:flex-none rounded-xl border-stone-200 text-sm bg-stone-50 focus:ring-amber-200 focus:border-amber-500">
+                        <option value="">Orden predeterminado</option>
+                        <option value="asc">Precio: menor a mayor</option>
+                        <option value="desc">Precio: mayor a menor</option>
+                    </select>
                 </div>
             </div>
         </div>
@@ -90,12 +98,14 @@
                 @foreach($products as $product)
                     <button onclick="openProductModal({{ $product->id }})"
                             data-id="{{ $product->id }}"
+                            data-order="{{ $loop->index }}"
+                            data-price="{{ \App\Support\Decimal::hundredths($product->price) }}"
                             data-category="{{ $product->category_id }}"
                             class="product-card bg-white p-2.5 sm:p-3 rounded-2xl shadow-sm border border-stone-100 hover:border-amber-300 hover:shadow-md transition text-left flex flex-col h-full relative group overflow-hidden">
                         
                         <div class="relative w-full h-24 sm:h-32 bg-stone-50 rounded-xl mb-2 sm:mb-3 overflow-hidden flex items-center justify-center border border-stone-100">
-                            @if($product->image)
-                                <img src="{{ asset('storage/' . $product->image) }}"
+                            @if($imageUrl = $product->imageUrl())
+                                <img src="{{ $imageUrl }}"
                                     alt="{{ $product->name }}"
                                     class="w-full h-full object-contain object-center p-2 group-hover:scale-[1.03] transition duration-300">
                             @else
@@ -651,12 +661,23 @@
         const search = document.getElementById('posSearch').value.toLowerCase().trim();
 
         document.querySelectorAll('.product-card').forEach(card => {
-            const name = card.querySelector('.product-name').innerText.toLowerCase();
+            const name = card.querySelector('.product-name').textContent.toLowerCase();
             const matchesSearch = name.includes(search);
             const matchesCategory = currentCategoryFilter === 'all' || card.dataset.category == currentCategoryFilter;
 
             card.style.display = (matchesSearch && matchesCategory) ? 'flex' : 'none';
         });
+    }
+
+    function sortProducts(order) {
+        const grid = document.getElementById('products-grid');
+        const cards = [...grid.querySelectorAll('.product-card')];
+        const direction = order === 'desc' ? -1 : order === 'asc' ? 1 : 0;
+
+        cards.sort((a, b) => direction * (a.dataset.price - b.dataset.price)
+            || a.dataset.order - b.dataset.order);
+        grid.append(...cards);
+        applyProductFilters();
     }
 
     function filterProducts() {
@@ -709,8 +730,9 @@
         const modalImage = document.getElementById('modal-product-image');
         const modalPlaceholder = document.getElementById('modal-product-placeholder');
 
-        if (currentSelectedProduct.image) {
-            modalImage.src = `{{ asset('storage') }}/${currentSelectedProduct.image}`;
+        const thumbnail = document.querySelector(`.product-card[data-id="${productId}"] img`);
+        if (thumbnail) {
+            modalImage.src = thumbnail.src;
             modalImage.classList.remove('hidden');
             modalPlaceholder.classList.add('hidden');
         } else {

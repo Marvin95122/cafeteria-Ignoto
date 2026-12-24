@@ -22,6 +22,27 @@ class Product extends Model
     
     public const MAX_STOCK = 2_147_483_647;
 
+    public function imagePath(): ?string
+    {
+        $path = preg_replace('~^/?(?:storage/)?~', '', (string) $this->image);
+
+        return preg_match('~\Aproducts/[^/\\\\\x00-\x1f]+\.(?:jpe?g|png|webp)\z~iu', $path) ? $path : null;
+    }
+
+    public function imageUrl(): ?string
+    {
+        if (! $path = $this->imagePath()) {
+            return null;
+        }
+
+        // Las instalaciones heredadas pueden tener una copia física parcial en public/storage.
+        if (is_file(public_path('storage/'.$path))) {
+            return asset('storage/products/'.rawurlencode(basename($path)));
+        }
+
+        return route('products.image', ['product' => $this, 'v' => sha1($path)]);
+    }
+
     // Relación con Categoría
     public function category()
     {

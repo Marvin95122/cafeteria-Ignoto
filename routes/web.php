@@ -36,6 +36,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/profile/update', [ProfileController::class, 'update'])->name('profile.update');
 
     // Módulo de Ventas (Punto de Venta)
+    Route::get('/products/{product}/image', [ProductController::class, 'image'])->whereNumber('product')->name('products.image');
     Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
     Route::post('/pos', [PosController::class, 'store'])->name('pos.store');
     Route::get('/pos/ticket/{order}', [PosController::class, 'ticket'])->name('pos.ticket');

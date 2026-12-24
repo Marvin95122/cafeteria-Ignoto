@@ -57,6 +57,21 @@ class ProductController extends Controller
         return view('products.index', compact('products', 'categories'));
     }
 
+    public function image(Product $product)
+    {
+        $path = $product->imagePath();
+        $disk = Storage::disk('public');
+        abort_unless($path && $disk->exists($path), 404);
+        $mime = mime_content_type($disk->path($path));
+        abort_unless(in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true), 404);
+
+        return $disk->response($path, null, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function create()
     {
         $categories = Category::where('active', true)->get();
@@ -97,7 +112,7 @@ class ProductController extends Controller
         }
 
         try {
-            $previousImage = InventoryTransaction::run(function () use ($request, $productId, $image) {
+            InventoryTransaction::run(function () use ($request, $productId, $image) {
                 $product = $productId ? Product::lockForUpdate()->findOrFail($productId) : new Product();
                 $dynamic = $request->boolean('use_dynamic_stock');
                 $data = $this->validateProduct($request, $dynamic);
@@ -135,8 +150,6 @@ class ProductController extends Controller
                 if ($dynamic) {
                     $product->update(['stock' => $product->calculated_stock]);
                 }
-
-                return $previousImage;
             });
         } catch (Throwable $exception) {
             if ($image) {
@@ -144,10 +157,6 @@ class ProductController extends Controller
             }
 
             throw $exception;
-        }
-
-        if ($image && $previousImage) {
-            Storage::disk('public')->delete($previousImage);
         }
     }
 
@@ -324,10 +333,6 @@ class ProductController extends Controller
         if ($deleted === null) {
             return redirect()->route('products.index')
                 ->with('error', 'No puedes eliminar un producto que figura en un ticket. Puedes mantenerlo desactivado.');
-        }
-
-        if ($deleted->image) {
-            Storage::disk('public')->delete($deleted->image);
         }
 
         return redirect()->route('products.index')
