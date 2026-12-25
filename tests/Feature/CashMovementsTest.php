@@ -127,6 +127,71 @@ class CashMovementsTest extends TestCase
         $this->assertDatabaseCount('cash_movements', 1);
     }
 
+    public function test_movement_history_matches_turn_sections_and_only_active_originals_can_be_reversed(): void
+    {
+        $index = route('cash_registers.index');
+        $this->get($index)->assertOk()
+            ->assertSeeInOrder(['Acciones del turno', 'Gastos registrados', 'Ventas registradas', 'Movimientos del turno'])
+            ->assertSee('No hay movimientos registrados en este turno.');
+
+        $this->postJson(route('cash_registers.movements.store'), $this->payload())->assertOk();
+        $entry = CashMovement::sole();
+        $this->get($index)->assertOk()->assertSee('Traspaso de efectivo a tarjeta')
+            ->assertSee('Cambio interno')->assertSee('−$12.35')->assertSee('+$12.35')
+            ->assertSee('aria-controls="reverse-movement-'.$entry->id.'"', false)
+            ->assertSee('id="reverse-movement-form-'.$entry->id.'"', false);
+
+        $manager = User::factory()->create(['role' => 'gerente', 'active' => true]);
+        $this->actingAs($manager)->get($index)->assertOk()
+            ->assertDontSee('Corregir con un reverso')->assertDontSee('id="reverse-movement-form-', false);
+        $this->actingAs($this->admin)->postJson(route('cash_registers.movements.reverse', $entry), $this->payload())->assertOk();
+        $this->get($index)->assertOk()->assertSee('Revertido')->assertSee('Reverso registrado')
+            ->assertDontSee('id="reverse-movement-form-', false);
+
+        $this->postJson(route('cash_registers.close'), [
+            'cash_register_id' => $this->shift->id, 'actual_amount' => '100.10',
+        ])->assertOk();
+        $this->get(route('cash_registers.show', $this->shift))->assertOk()
+            ->assertSee('Movimientos del turno')->assertSee('Revertido')
+            ->assertDontSee('id="reverse-movement-form-', false);
+    }
+
+    public function test_reverse_dialog_reopens_only_for_the_failed_entry_and_keeps_no_password(): void
+    {
+        $index = route('cash_registers.index');
+        $this->postJson(route('cash_registers.movements.store'), $this->payload())->assertOk();
+        $entry = CashMovement::sole();
+        $this->postJson(route('cash_registers.movements.store'), $this->payload(['type' => 'ingreso']))->assertOk();
+        $other = CashMovement::latest('id')->firstOrFail();
+        $url = route('cash_registers.movements.reverse', $entry);
+        $wrongPassword = Str::random(24);
+        $payload = $this->payload([
+            'correction' => $entry->id, 'reason' => 'Corregir el traspaso', 'admin_password' => $wrongPassword,
+        ]);
+        $this->from($index)->post($url, $payload)->assertRedirect($index)
+            ->assertSessionHasErrors('admin_password')->assertSessionHasInput('request_key', $payload['request_key']);
+        $this->assertNull(session()->getOldInput('admin_password'));
+        $this->assertDatabaseCount('cash_movements', 2);
+
+        $page = $this->get($index)->assertOk()->assertDontSee($wrongPassword);
+        $document = new \DOMDocument;
+        $document->loadHTML($page->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $this->assertStringContainsString('open: true', $document->getElementById('reverse-movement-'.$entry->id)->getAttribute('x-data'));
+        $this->assertStringContainsString('open: false', $document->getElementById('reverse-movement-'.$other->id)->getAttribute('x-data'));
+        $form = '//*[@id="reverse-movement-form-'.$entry->id.'"]';
+        $this->assertSame($payload['request_key'], $xpath->query($form.'//input[@name="request_key"]')->item(0)->getAttribute('value'));
+        $this->assertSame('Corregir el traspaso', $xpath->query($form.'//textarea[@name="reason"]')->item(0)->textContent);
+        $this->assertSame('', $xpath->query($form.'//input[@name="admin_password"]')->item(0)->getAttribute('value'));
+
+        $payload['admin_password'] = $this->password;
+        $this->from($index)->post($url, $payload)->assertRedirect($index);
+        $this->assertDatabaseCount('cash_movements', 3);
+        $this->checkBalances('112.45', 0);
+        $this->get($index)->assertOk()->assertDontSee('id="reverse-movement-form-'.$entry->id.'"', false)
+            ->assertSee('id="reverse-movement-form-'.$other->id.'"', false);
+    }
+
     public static function operations(): array
     {
         return [

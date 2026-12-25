@@ -1,65 +1,106 @@
 @php
     $movements = $register->movements->sortByDesc('id');
     $reversed = $movements->pluck('reversal_of_id')->filter()->flip();
-    $input = 'mt-1 w-full rounded-xl border-stone-300 text-sm focus:border-amber-700 focus:ring-amber-700';
+    $canReverse = $editable && auth()->user()->role === 'admin';
 @endphp
-<section id="movimientos" class="min-w-0 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 shadow-sm">
-    <div class="flex flex-wrap justify-between items-start gap-3">
-        <div>
-            <h3 class="text-lg font-bold text-stone-800">Movimientos del turno</h3>
-            <p class="text-xs text-stone-600">El saldo interno de tarjeta incluye ventas completadas y movimientos del turno.</p>
+<section id="movimientos" aria-labelledby="movements-heading" class="min-w-0 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-4 py-3 sm:px-6 sm:py-4">
+        <div class="min-w-0">
+            <h3 id="movements-heading" class="flex items-center gap-2 font-bold text-amber-900">
+                <span aria-hidden="true">⇄</span> Movimientos del turno
+            </h3>
+            <p class="mt-1 text-xs text-amber-800">Ingresos, egresos, traspasos y reversos registrados durante el turno.</p>
         </div>
-        <dl class="flex flex-wrap gap-x-6 gap-y-2 text-xs text-stone-600">
+        <span class="rounded-full border border-amber-200 bg-white px-3 py-1 text-xs font-bold text-amber-900">
+            {{ $movements->count() }} movimiento(s)
+        </span>
+    </div>
+
+    <div class="border-b border-stone-200 px-4 py-3 sm:px-6 sm:py-4">
+        <dl class="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-4">
             @foreach(['movement_cash_cents' => 'Cambio en efectivo', 'movement_card_cents' => 'Cambio en tarjeta', 'card_balance_cents' => 'Saldo interno de tarjeta'] as $key => $label)
-                <div>
-                    <dt>{{ $label }}</dt>
-                    <dd class="font-bold text-lg tabular-nums text-stone-900">${{ \App\Support\Decimal::format($stats[$key]) }}</dd>
+                @php($value = $stats[$key])
+                <div class="min-w-0 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 sm:px-4 {{ $key === 'card_balance_cents' ? 'col-span-2 sm:col-span-1' : '' }}">
+                    <dt class="text-xs font-semibold text-stone-600">{{ $label }}</dt>
+                    <dd class="mt-1 break-words text-base font-bold tabular-nums sm:text-lg {{ $value < 0 ? 'text-red-700' : ($key === 'card_balance_cents' ? 'text-amber-900' : ($value > 0 ? 'text-green-700' : 'text-stone-800')) }}">
+                        {{ $value < 0 ? '−' : '' }}${{ \App\Support\Decimal::format(abs($value)) }}
+                    </dd>
                 </div>
             @endforeach
         </dl>
+        <p class="mt-2 text-xs text-stone-500">El saldo interno de tarjeta incluye ventas completadas y movimientos del turno.</p>
     </div>
 
     @if($movements->isNotEmpty())
-        <div class="mt-3 max-h-96 overflow-y-auto divide-y divide-stone-200 text-sm">
-            @foreach($movements as $entry)
-                <article class="py-3">
-                    <div class="flex flex-wrap justify-between gap-2">
-                        <strong>#{{ $entry->id }} · {{ $entry->label() }}</strong>
-                        <div class="flex flex-wrap gap-x-4 tabular-nums">
+        <div class="max-h-[520px] overflow-auto" tabindex="0" role="region" aria-label="Historial de movimientos del turno">
+            <table class="block w-full text-left text-sm xl:table" role="table">
+                <thead class="sticky top-0 z-10 hidden border-b border-stone-200 bg-stone-50 text-xs uppercase tracking-wider text-stone-500 xl:table-header-group">
+                    <tr>
+                        <th scope="col" class="px-4 py-3 font-bold">Hora / responsable</th>
+                        <th scope="col" class="px-4 py-3 font-bold">Movimiento</th>
+                        <th scope="col" class="px-4 py-3 font-bold">Concepto / motivo</th>
+                        <th scope="col" class="px-4 py-3 text-right font-bold">Efectivo</th>
+                        <th scope="col" class="px-4 py-3 text-right font-bold">Tarjeta</th>
+                        <th scope="col" class="px-4 py-3 text-center font-bold">Acción / estado</th>
+                    </tr>
+                </thead>
+                <tbody class="block divide-y divide-stone-200 xl:table-row-group">
+                    @foreach($movements as $entry)
+                        <tr data-movement-id="{{ $entry->id }}" class="grid min-w-0 grid-cols-2 gap-x-3 gap-y-2 px-4 py-3 transition hover:bg-stone-50 xl:table-row xl:p-0 {{ isset($reversed[$entry->id]) ? 'bg-red-50/30' : '' }}">
+                            <td class="block min-w-0 break-words xl:table-cell xl:px-4 xl:py-3">
+                                <span class="block text-xs font-bold text-stone-700">{{ $entry->created_at->format('d/m/Y h:i A') }}</span>
+                                <span class="mt-1 block text-xs text-stone-500">{{ $entry->user->name ?? 'Usuario' }}</span>
+                            </td>
+                            <td class="block min-w-0 break-words xl:table-cell xl:px-4 xl:py-3">
+                                <span class="block font-bold text-stone-800">#{{ $entry->id }}</span>
+                                <span class="mt-1 block text-xs font-semibold text-amber-900">{{ $entry->label() }}</span>
+                            </td>
+                            <td class="col-span-2 block min-w-0 break-words xl:table-cell xl:px-4 xl:py-3">
+                                <span class="block font-semibold text-stone-800">{{ $entry->concept }}</span>
+                                <span class="mt-1 block text-xs text-stone-500">{{ $entry->reason }}</span>
+                            </td>
                             @foreach(['efectivo', 'tarjeta'] as $method)
-                                @if($delta = $entry->delta($method))
-                                    <span class="{{ $delta < 0 ? 'text-red-700' : 'text-green-700' }} font-bold">
-                                        {{ ucfirst($method) }} {{ $delta > 0 ? '+' : '−' }}${{ \App\Support\Decimal::format(abs($delta)) }}
+                                @php($delta = $entry->delta($method))
+                                <td class="block min-w-0 rounded-lg bg-stone-50 px-3 py-2 xl:table-cell xl:rounded-none xl:bg-transparent xl:px-4 xl:py-3 xl:text-right">
+                                    <span class="block text-xs text-stone-500 xl:hidden">{{ ucfirst($method) }}</span>
+                                    <span class="block break-words font-bold tabular-nums {{ $delta < 0 ? 'text-red-700' : ($delta > 0 ? 'text-green-700' : 'text-stone-400') }}">
+                                        @if($delta)
+                                            {{ $delta > 0 ? '+' : '−' }}${{ \App\Support\Decimal::format(abs($delta)) }}
+                                        @else
+                                            —
+                                        @endif
                                     </span>
-                                @endif
+                                </td>
                             @endforeach
-                        </div>
-                    </div>
-                    <p class="mt-1 break-words">{{ $entry->concept }} · {{ $entry->reason }}</p>
-                    <p class="mt-1 break-words text-xs text-stone-600">{{ $entry->user->name }} · {{ $entry->created_at->format('d/m/Y H:i:s') }}</p>
-                    @if(isset($reversed[$entry->id]))
-                        <span class="text-xs font-bold text-stone-500">Revertido</span>
-                    @elseif($editable && !$entry->reversal_of_id && auth()->user()->role === 'admin')
-                        <details class="mt-1">
-                            <summary class="cursor-pointer text-amber-900 font-bold py-2">Corregir con un reverso</summary>
-                            <form method="POST" action="{{ route('cash_registers.movements.reverse', $entry) }}"
-                                  class="grid items-end gap-3 md:grid-cols-3" onsubmit="this.querySelector('button').disabled = true">
-                                @csrf
-                                <input type="hidden" name="cash_register_id" value="{{ $register->id }}">
-                                <input type="hidden" name="request_key" value="{{ \Illuminate\Support\Str::uuid() }}">
-                                <input type="hidden" name="correction" value="{{ $entry->id }}">
-                                <label>Motivo del reverso
-                                    <input name="reason" required minlength="5" maxlength="255" class="{{ $input }}">
-                                </label>
-                                <label>Tu contraseña
-                                    <input name="admin_password" type="password" required autocomplete="current-password" class="{{ $input }}">
-                                </label>
-                                <button class="bg-red-700 text-white font-bold rounded-xl p-3 disabled:opacity-50">Revertir #{{ $entry->id }} por ${{ \App\Support\Decimal::format($entry->amount_cents) }}</button>
-                            </form>
-                        </details>
-                    @endif
-                </article>
-            @endforeach
+                            <td class="col-span-2 block min-w-0 pt-1 xl:table-cell xl:px-4 xl:py-3 xl:text-center">
+                                @if(isset($reversed[$entry->id]))
+                                    <span class="inline-flex rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700">Revertido</span>
+                                @elseif($entry->reversal_of_id)
+                                    <span class="inline-flex rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900">Reverso registrado</span>
+                                @elseif($canReverse)
+                                    <button type="button" id="open-reverse-movement-{{ $entry->id }}" x-data
+                                            x-on:click="$dispatch('open-modal', 'Revertir movimiento #{{ $entry->id }}')"
+                                            aria-haspopup="dialog" aria-controls="reverse-movement-{{ $entry->id }}"
+                                            class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700 shadow-sm transition hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-500"
+                                            aria-label="Corregir con un reverso el movimiento #{{ $entry->id }}">Revertir</button>
+                                @else
+                                    <span class="inline-flex rounded-full border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-bold text-stone-600">Registrado</span>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
         </div>
+    @else
+        <p class="px-4 py-8 text-center text-sm text-stone-400">No hay movimientos registrados en este turno.</p>
     @endif
 </section>
+
+@if($canReverse)
+    @foreach($movements as $entry)
+        @if(!isset($reversed[$entry->id]) && !$entry->reversal_of_id)
+            @include('cash_registers.reverse-movement-dialog', ['register' => $register, 'entry' => $entry])
+        @endif
+    @endforeach
+@endif

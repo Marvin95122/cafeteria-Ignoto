@@ -200,8 +200,6 @@
             </div>
         </div>
 
-        @include('cash_registers.movements', ['register' => $activeRegister, 'editable' => true])
-
         {{-- ACCIONES PRINCIPALES --}}
         <div class="bg-white rounded-2xl shadow-sm border border-stone-200 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div>
@@ -454,6 +452,8 @@
                 </div>
             </div>
         </div>
+
+        @include('cash_registers.movements', ['register' => $activeRegister, 'editable' => true])
 
         @include('cash_registers.movement-dialog', ['register' => $activeRegister])
 
