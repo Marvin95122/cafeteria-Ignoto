@@ -222,7 +222,7 @@
             <h2 class="brand-title">IGNOTO CAFÉ</h2>
             <p class="brand-info">Sistema de venta y control interno</p>
             <p class="brand-info">Oaxaca de Juárez, Oaxaca</p>
-            <p class="brand-info">Tel: 951 270 7097</p>
+            <p class="brand-info">Tel: 951 530 0851</p>
         </div>
 
         <div class="divider"></div>
