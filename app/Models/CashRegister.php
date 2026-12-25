@@ -60,6 +60,11 @@ class CashRegister extends Model
         return $this->hasMany(Expense::class);
     }
 
+    public function movements()
+    {
+        return $this->hasMany(CashMovement::class);
+    }
+
     public function adjustments()
     {
         return $this->hasMany(CashRegisterAdjustment::class);

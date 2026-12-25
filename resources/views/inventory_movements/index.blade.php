@@ -41,7 +41,7 @@
 
     {{-- TARJETAS RESUMEN --}}
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['type']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Total movimientos</p>
@@ -54,9 +54,9 @@
                     📋
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['type']" :filter="['type' => 'entrada']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Entradas</p>
@@ -69,9 +69,9 @@
                     ➕
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['type']" :filter="['type' => 'venta']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Ventas POS</p>
@@ -84,9 +84,9 @@
                     🧾
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :keys="['type']" :filter="['type' => 'merma']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Mermas</p>
@@ -99,7 +99,7 @@
                     ⚠️
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
     </div>
 
     {{-- FILTROS --}}
@@ -286,7 +286,7 @@
                                     <span class="text-sm text-stone-600">Ya consumido en la venta</span>
                                 @else
                                     <span class="text-sm font-black {{ $quantityClass }}">
-                                        {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                        {{ $movementSign }}{{ \App\Support\Decimal::compact($movement->quantity) }}
                                         <span class="text-xs font-normal text-stone-500">{{ $ingredientUnit }}</span>
                                     </span>
                                 @endif
@@ -410,7 +410,7 @@
                                 <p class="mt-1 text-xs font-bold text-stone-600">Ya consumido en la venta</p>
                             @else
                                 <p class="text-base font-black mt-1 {{ $quantityClass }}">
-                                    {{ $movementSign }}{{ floatval($movement->quantity) }}
+                                    {{ $movementSign }}{{ \App\Support\Decimal::compact($movement->quantity) }}
                                     <span class="text-[11px] font-normal text-stone-500">{{ $ingredientUnit }}</span>
                                 </p>
                             @endif

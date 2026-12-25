@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use Brick\Math\BigDecimal;
 use Closure;
 
 final class Decimal
@@ -29,6 +30,15 @@ final class Decimal
         $amount = abs($hundredths);
 
         return ($hundredths < 0 ? '-' : '').sprintf('%d.%02d', intdiv($amount, 100), $amount % 100);
+    }
+
+    // Formato de cantidades para vistas y formularios, sin convertir a float ni
+    // perder decimales significativos (PostgreSQL conserva la escala de la columna).
+    public static function compact(int|float|string $value): string
+    {
+        $number = (string) BigDecimal::of((string) $value);
+
+        return str_contains($number, '.') ? rtrim(rtrim($number, '0'), '.') : $number;
     }
 
     public static function rule(int $min = 0, int $max = self::MAX_AMOUNT): Closure

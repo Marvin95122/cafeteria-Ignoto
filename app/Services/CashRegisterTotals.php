@@ -36,7 +36,11 @@ final class CashRegisterTotals
         $refundCash = $activeExpenses->where('refund_resolution_exists', true)->sum(fn ($expense) => self::cents($expense->amount));
         $refundCard = $register->refundResolutions()->where('kind', 'confirmado')
             ->whereHas('refund', fn ($query) => $query->where('method', 'tarjeta'))->sum('confirmed_cents');
-        $expected = self::cents($register->opening_amount) + $cashCollected - $spent;
+        $movements = $register->relationLoaded('movements') ? $register->movements : $register->movements()->get();
+        $movementCash = $movements->sum(fn ($movement) => $movement->delta('efectivo'));
+        $movementCard = $movements->sum(fn ($movement) => $movement->delta('tarjeta'));
+        $flow = $cashCollected - $spent + $movementCash;
+        $expected = self::cents($register->opening_amount) + $flow;
         $actual = $register->actual_amount === null ? null : self::cents($register->actual_amount);
 
         return [
@@ -48,8 +52,12 @@ final class CashRegisterTotals
             'sales_points' => Decimal::format($points),
             'total_sales' => Decimal::format($cash + $card),
             'total_expenses' => Decimal::format($spent),
-            'cash_flow' => Decimal::format($cashCollected - $spent),
-            'cash_flow_cents' => $cashCollected - $spent,
+            'movement_cash_cents' => $movementCash,
+            'movement_card_cents' => $movementCard,
+            'card_balance_cents' => $card + $movementCard,
+            'expected_cash_cents' => $expected,
+            'cash_flow' => Decimal::format($flow),
+            'cash_flow_cents' => $flow,
             'expected_cash' => Decimal::format($expected),
             'actual_cash' => $actual === null ? null : Decimal::format($actual),
             'difference' => $actual === null ? null : Decimal::format($actual - $expected),

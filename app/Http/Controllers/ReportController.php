@@ -63,7 +63,15 @@ class ReportController extends Controller
         $build = fn (array $dates, bool $details) => $section === 'general'
             ? $reports->general($dates, $this->salesSectionTotals($dates), $this->cashSectionTotals($dates), $details)
             : $reports->run($section, $dates, $details);
-        $current = $build($range, true);
+        $detail = $request->string('detail')->toString();
+        $current = $build($range + ['detail' => $detail], true);
+        $filterSummary = ['Zona de fechas' => config('app.timezone')];
+        $indicators = array_merge(...array_column($current['tables'], 'indicators'));
+        if (in_array($detail, $indicators, true)) {
+            $current['tables'] = array_values(array_filter($current['tables'],
+                fn ($table) => in_array($detail, $table['indicators'], true)));
+            $filterSummary['Detalle'] = $current['metrics'][$detail]['label'];
+        }
         $previous = $build($previousRange, false);
         $comparisonRows = [];
         foreach ($current['metrics'] as $key => $metric) {
@@ -92,7 +100,8 @@ class ReportController extends Controller
             'periodLabel' => $start->format('d/m/Y').' - '.$end->format('d/m/Y'),
             'comparisonPeriod' => $previousRange['periodLabel'],
             'comparisonRows' => $comparisonRows,
-            'filterSummary' => ['Zona de fechas' => config('app.timezone')],
+            'filterSummary' => $filterSummary,
+            'indicators' => $indicators,
             'generatedAt' => now()->format('d/m/Y H:i T'),
             'generatedBy' => $request->user()->name,
             'filename' => "Reporte_{$slug}_{$from}_{$to}",
@@ -180,7 +189,7 @@ class ReportController extends Controller
 
     private function cashSectionTotals(array $filters): array
     {
-        $rows = $this->cashRegisterQuery($filters)->with(['expenses', 'orders.latestStateChange'])->get()
+        $rows = $this->cashRegisterQuery($filters)->with(['expenses', 'orders.latestStateChange', 'movements'])->get()
             ->map(fn ($register) => CashRegisterTotals::for($register, $register->orders, $register->expenses) + ['status' => $register->status]);
         $counted = $rows->where('status', 'cerrada')->whereNotNull('actual_cash');
 
@@ -311,7 +320,7 @@ class ReportController extends Controller
         $groupBy = $filters['groupBy'];
 
         $cashRegistersQuery = $this->cashRegisterQuery($filters)
-            ->with(['user', 'closedBy', 'expenses', 'orders.latestStateChange', 'adjustments.user'])
+            ->with(['user', 'closedBy', 'expenses', 'orders.latestStateChange', 'adjustments.user', 'movements.user'])
             ->orderByDesc('opened_at');
 
         $cashRegisters = $paginate
@@ -453,6 +462,10 @@ class ReportController extends Controller
             'cutsWithoutDifference' => $cutsWithoutDifference,
 
             'cashFlow' => $cashFlow,
+            'movementEntries' => $allCashRegisters->flatMap(fn ($register) => $register->movements)->sortByDesc('id')->values(),
+            'movementCash' => Decimal::format($cutRows->sum('movement_cash_cents')),
+            'movementCard' => Decimal::format($cutRows->sum('movement_card_cents')),
+            'cardBalance' => Decimal::format($cutRows->sum('card_balance_cents')),
             'refundEntries' => $refundEntries,
             'cashRefundTotal' => $cashRefundTotal,
             'cardRefundTotal' => $cardRefundTotal,
@@ -483,6 +496,9 @@ class ReportController extends Controller
             'difference' => $totals['difference'] === null ? null : (float) $totals['difference'],
             'sales_cash' => (float) $totals['sales_cash'],
             'cash_flow_cents' => $totals['cash_flow_cents'],
+            'movement_cash_cents' => $totals['movement_cash_cents'],
+            'movement_card_cents' => $totals['movement_card_cents'],
+            'card_balance_cents' => $totals['card_balance_cents'],
             'sales_card' => (float) $totals['sales_card'],
             'sales_points' => (float) $totals['sales_points'],
             'expenses_total' => (float) $totals['total_expenses'],

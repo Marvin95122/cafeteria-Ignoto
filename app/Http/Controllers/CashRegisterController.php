@@ -7,6 +7,7 @@ use App\Models\Expense;
 use App\Models\Order;
 use App\Services\CashRegisterTotals;
 use App\Services\ChangeOrderState;
+use App\Services\RecordCashMovement;
 use App\Support\CashAuthorization;
 use App\Support\Decimal;
 use App\Support\InventoryTransaction;
@@ -32,6 +33,7 @@ class CashRegisterController extends Controller
             [$orders, $expenses] = $this->entries($activeRegister);
             $stats = CashRegisterTotals::for($activeRegister, $orders, $expenses);
         }
+        $visibleOrders = $this->filterTickets($request, $orders);
         $statusFilter = $request->input('status', 'cerrada');
         $request->validate(['from' => 'nullable|date_format:Y-m-d', 'to' => 'nullable|date_format:Y-m-d']);
         $from = $request->input('from');
@@ -48,7 +50,7 @@ class CashRegisterController extends Controller
             : null;
 
         return view('cash_registers.index', compact(
-            'activeRegister', 'stats', 'expenses', 'history', 'orders', 'statusFilter', 'from', 'to', 'unassigned'
+            'activeRegister', 'stats', 'expenses', 'history', 'orders', 'visibleOrders', 'statusFilter', 'from', 'to', 'unassigned'
         ) + ['salesPoints' => $stats['sales_points'] ?? 0]);
     }
 
@@ -57,6 +59,7 @@ class CashRegisterController extends Controller
         CashAuthorization::requireActive($request);
         $cashRegister->load(['user', 'closedBy']);
         [$orders, $expenses] = $this->entries($cashRegister);
+        $visibleOrders = $this->filterTickets($request, $orders);
         $stats = CashRegisterTotals::for($cashRegister, $orders, $expenses);
         $start = $cashRegister->opened_at;
         $end = $cashRegister->closed_at ?? now();
@@ -64,12 +67,21 @@ class CashRegisterController extends Controller
         $payoutRegister = CashRegister::onlyOpen();
 
         return view('cash_registers.show', compact(
-            'cashRegister', 'expenses', 'orders', 'stats', 'start', 'end', 'adjustments', 'payoutRegister'
+            'cashRegister', 'expenses', 'orders', 'visibleOrders', 'stats', 'start', 'end', 'adjustments', 'payoutRegister'
         ));
+    }
+
+    private function filterTickets(Request $request, \Illuminate\Support\Collection $orders): \Illuminate\Support\Collection
+    {
+        return in_array($request->tickets, ['completado', 'cancelado'], true)
+            ? $orders->where('status', $request->tickets)
+            : $orders;
     }
 
     private function entries(CashRegister $register): array
     {
+        $register->load('movements.user');
+
         return [
             $register->orders()->with(['user', 'discountAuthorizer', 'customer', 'canceller', 'items.product', 'items.consumptions', 'inventoryManifest',
                 'stateChanges.user', 'stateChanges.pointMovements', 'latestStateChange', 'refunds.requester', 'refunds.resolution.user'])
@@ -103,6 +115,27 @@ class CashRegisterController extends Controller
                 }
             });
         }, 'Caja abierta correctamente.');
+    }
+
+    public function storeMovement(Request $request, RecordCashMovement $service, ?int $movement = null)
+    {
+        $rules = [
+            'cash_register_id' => 'required|integer|min:1',
+            'request_key' => 'required|uuid',
+        ];
+        if ($movement === null) {
+            $rules += [
+                'type' => 'required|in:ingreso,egreso,traspaso',
+                'method' => 'required|in:efectivo,tarjeta',
+                'amount' => ['required', Decimal::rule(min: 1)],
+                'concept' => 'required|string|max:120',
+            ];
+        }
+
+        $data = CashAuthorization::confirm($request, $rules, 'reason', $movement !== null);
+
+        return $this->mutate($request, fn () => $service->execute($request->user(), $data, $movement),
+            $movement === null ? 'Movimiento registrado.' : 'Reverso registrado en el turno.');
     }
 
     public function storeExpense(Request $request)

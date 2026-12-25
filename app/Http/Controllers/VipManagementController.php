@@ -32,7 +32,19 @@ class VipManagementController extends Controller
 
         $query = Customer::withCount('orders')->with([
             'pointMovements' => fn ($ledger) => $ledger->with('user:id,name')->latest('id')->limit(5),
-        ])->latest();
+        ])->latest()->orderByDesc('id');
+
+        if ($request->filled('search')) {
+            $query->where(function ($q) use ($request) {
+                $q->whereLike('name', '%' . $request->search . '%')
+                ->orWhereLike('phone', '%' . $request->search . '%');
+            });
+        }
+
+        $totalCustomers = (clone $query)->count();
+        $activeCustomers = (clone $query)->where('active', true)->count();
+        $inactiveCustomers = (clone $query)->where('active', false)->count();
+        $earningCustomers = (clone $query)->where('earn_points', true)->count();
 
         if ($request->filled('status')) {
             if ($request->status === 'active') {
@@ -44,11 +56,8 @@ class VipManagementController extends Controller
             }
         }
 
-        if ($request->filled('search')) {
-            $query->where(function ($q) use ($request) {
-                $q->whereLike('name', '%' . $request->search . '%')
-                ->orWhereLike('phone', '%' . $request->search . '%');
-            });
+        if (in_array($request->status, ['earning', 'paused'], true)) {
+            $query->where('earn_points', $request->status === 'earning');
         }
 
         $perPage = $request->integer('per_page', 10);
@@ -59,9 +68,6 @@ class VipManagementController extends Controller
 
         $customers = $query->paginate($perPage)->withQueryString();
 
-        $totalCustomers = Customer::count();
-        $activeCustomers = Customer::where('active', true)->count();
-        $inactiveCustomers = Customer::where('active', false)->count();
         $totalPoints = Customer::sum('points');
         $estimatedPointsValue = $totalPoints * (float) $pointValue;
 
@@ -70,6 +76,7 @@ class VipManagementController extends Controller
             'moneyForOnePoint',
             'pointValue',
             'totalCustomers',
+            'earningCustomers',
             'activeCustomers',
             'inactiveCustomers',
             'totalPoints',

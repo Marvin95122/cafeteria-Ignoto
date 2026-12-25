@@ -150,6 +150,14 @@
                         </div>
                     </div>
 
+                    <div>
+                        <label for="minimum_stock" class="block text-sm font-bold text-stone-600 mb-1">Stock mínimo (piezas)</label>
+                        <input type="number" id="minimum_stock" name="minimum_stock" min="0" step="1" max="{{ \App\Models\Product::MAX_STOCK }}"
+                               value="{{ old('minimum_stock', 5) }}" required
+                               class="w-full border-stone-300 rounded-lg shadow-sm focus:border-amber-500 focus:ring-amber-200 py-2.5 text-sm">
+                        <p class="text-xs text-stone-500 mt-1">Aplica a existencias manuales y a las calculadas por receta.</p>
+                    </div>
+
                     {{-- Opción 1: Stock Manual --}}
                     <div x-show="!dynamicStock" class="transition-opacity duration-300">
                         <label class="block text-xs sm:text-sm font-bold text-stone-600 mb-1">Stock Fijo (Cantidad actual)</label>

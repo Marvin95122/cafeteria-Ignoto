@@ -59,8 +59,8 @@
     @endif
 
     {{-- TARJETAS RESUMEN --}}
-    <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+    <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4 xl:gap-5">
+        <x-summary-filter class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -76,9 +76,9 @@
                     👑
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :filter="['status' => 'active']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -94,9 +94,9 @@
                     ✅
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :filter="['status' => 'inactive']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">
@@ -112,8 +112,14 @@
                     ⏸️
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
+        @foreach(['earning' => ['Generan puntos', $earningCustomers], 'paused' => ['Acumulación pausada', $totalCustomers - $earningCustomers]] as $status => [$label, $count])
+            <x-summary-filter :filter="['status' => $status]" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
+                <p class="text-xs sm:text-sm font-bold text-stone-500">{{ $label }}</p>
+                <span class="text-2xl sm:text-3xl font-black text-amber-800">{{ $count }}</span>
+            </x-summary-filter>
+        @endforeach
         <div class="bg-gradient-to-br from-amber-900 to-stone-900 p-4 sm:p-5 rounded-2xl shadow-md border border-amber-800 relative overflow-hidden text-white">
             <div class="absolute right-[-6px] top-[-8px] text-5xl sm:text-6xl opacity-20">
                 🎁
@@ -246,6 +252,8 @@
                     <option value="">Todos los estados</option>
                     <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Activos</option>
                     <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactivos</option>
+                    <option value="earning" @selected(request('status') === 'earning')>Generan puntos</option>
+                    <option value="paused" @selected(request('status') === 'paused')>Acumulación pausada</option>
                 </select>
 
                 <select name="per_page"

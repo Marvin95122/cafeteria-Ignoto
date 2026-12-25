@@ -33,7 +33,7 @@
 
     {{-- TARJETAS RESUMEN --}}
     <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-5">
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Total categorías</p>
@@ -46,9 +46,9 @@
                     🗂️
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :filter="['status' => 'active']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Activas</p>
@@ -61,9 +61,9 @@
                     ✅
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :filter="['status' => 'inactive']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Inactivas</p>
@@ -76,9 +76,9 @@
                     ⏸️
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
 
-        <div class="bg-white p-4 sm:p-5 rounded-2xl shadow-sm border border-stone-200 hover:shadow-md transition">
+        <x-summary-filter :filter="['status' => 'products']" class="bg-white p-4 sm:p-5 shadow-sm border border-stone-200">
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-xs sm:text-sm font-bold text-stone-500 leading-tight">Con productos</p>
@@ -91,7 +91,7 @@
                     ☕
                 </div>
             </div>
-        </div>
+        </x-summary-filter>
     </div>
 
     {{-- FILTROS --}}
@@ -119,6 +119,7 @@
                     <option value="">Todos los estados</option>
                     <option value="active" {{ request('status') === 'active' ? 'selected' : '' }}>Activas</option>
                     <option value="inactive" {{ request('status') === 'inactive' ? 'selected' : '' }}>Inactivas</option>
+                    <option value="products" @selected(request('status') === 'products')>Con productos</option>
                 </select>
 
                 {{-- Por página --}}

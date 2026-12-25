@@ -195,7 +195,7 @@
                 </h3>
 
                 <p class="text-xs text-amber-200 mt-1">
-                    Fondo + cobros en efectivo − salidas
+                    Fondo + cobros − salidas + movimientos de efectivo
                 </p>
             </div>
         </div>
@@ -207,17 +207,25 @@
                     Acciones del turno
                 </h3>
                 <p class="text-sm text-stone-500 mt-1">
-                    Registra gastos o realiza el corte cuando finalice el turno.
+                    Registra gastos y movimientos o realiza el corte cuando finalice el turno.
                 </p>
             </div>
 
-            <div class="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+            <div class="flex flex-col sm:flex-row sm:flex-wrap gap-3 w-full lg:w-auto lg:justify-end">
                 <button onclick="document.getElementById('modal-expense').classList.remove('hidden')" 
                         class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-white border border-stone-300 text-stone-700 hover:bg-stone-50 font-bold py-3 px-5 sm:px-6 rounded-xl shadow-sm transition">
                     <span>💸</span>
                     Registrar gasto
                 </button>
                 
+                <button type="button" id="open-movement-modal" x-data
+                        x-on:click="$dispatch('open-modal', 'Registrar movimiento')"
+                        aria-haspopup="dialog" aria-controls="modal-movement"
+                        class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-100 border border-amber-200 text-amber-900 hover:bg-amber-200 font-bold py-3 px-5 sm:px-6 rounded-xl shadow-sm transition focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                    <span aria-hidden="true">⇄</span>
+                    Registrar movimiento
+                </button>
+
                 <button onclick="document.getElementById('modal-close').classList.remove('hidden')" 
                         class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-amber-800 hover:bg-amber-900 text-white font-bold py-3 px-5 sm:px-6 rounded-xl shadow-md transition">
                     <span>🔐</span>
@@ -338,15 +346,11 @@
                         </p>
                     </div>
 
-                    <div class="flex flex-wrap gap-2">
-                        <span class="px-3 py-1 rounded-full bg-white border border-green-100 text-green-700 text-xs font-bold">
-                            {{ $stats['orders_count'] }} activa(s)
-                        </span>
-
-                        <span class="px-3 py-1 rounded-full bg-white border border-red-100 text-red-700 text-xs font-bold">
-                            {{ $stats['cancelled_orders_count'] }} cancelada(s)
-                        </span>
-                    </div>
+                </div>
+                <div id="tickets" class="flex flex-wrap gap-2 p-3 text-xs font-bold text-stone-700">
+                    <x-summary-filter :keys="['tickets']" anchor="tickets" class="bg-stone-100 px-3 py-3">Todos ({{ $stats['total_tickets'] }})</x-summary-filter>
+                    <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'completado']" anchor="tickets" class="bg-green-50 px-3 py-3">Activos ({{ $stats['orders_count'] }})</x-summary-filter>
+                    <x-summary-filter :keys="['tickets']" :filter="['tickets' => 'cancelado']" anchor="tickets" class="bg-red-50 px-3 py-3">Cancelados ({{ $stats['cancelled_orders_count'] }})</x-summary-filter>
                 </div>
                 <div class="max-h-[520px] overflow-auto" tabindex="0" role="region" aria-label="Tickets del turno">
                     <table class="w-full min-w-[510px] text-left text-sm">
@@ -359,7 +363,7 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-stone-200">
-                            @forelse($orders as $order)
+                            @forelse($visibleOrders as $order)
                                 <tr class="hover:bg-stone-50 {{ $order->status === 'cancelado' ? 'bg-red-50/50 opacity-75' : '' }}">
                                     <td class="px-4 py-3">
                                         <span class="block font-bold {{ $order->status === 'cancelado' ? 'line-through text-red-500' : 'text-stone-800' }}">#{{ $order->id }} - {{ $order->created_at?->format('h:i A') }}</span>
@@ -441,13 +445,17 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="4" class="px-4 py-8 text-center text-stone-400 italic">No hay ventas en este turno.</td></tr>
+                                <tr><td colspan="4" class="px-4 py-8 text-center text-stone-400 italic">No hay tickets para esta selección.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
                 </div>
             </div>
         </div>
+
+        @include('cash_registers.movements', ['register' => $activeRegister, 'editable' => true])
+
+        @include('cash_registers.movement-dialog', ['register' => $activeRegister])
 
         {{-- MODALES DE GASTO Y CIERRE --}}
         <div id="modal-expense" class="fixed inset-0 bg-stone-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
@@ -654,7 +662,7 @@
                             </td>
 
                             <td class="px-4 sm:px-6 py-3 sm:py-4 text-right font-bold text-stone-800">
-                                ${{ number_format($reg->expected_amount ?? 0, 2) }}
+                                ${{ number_format($reg->id === $activeRegister?->id ? $stats['expected_cash'] : ($reg->expected_amount ?? 0), 2) }}
                             </td>
 
                             <td class="px-4 sm:px-6 py-3 sm:py-4 text-right font-bold text-blue-700">

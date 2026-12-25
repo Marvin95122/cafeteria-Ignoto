@@ -14,12 +14,34 @@ class Product extends Model
         'category_id',
         'price',
         'stock',
+        'minimum_stock',
         'image',
         'active',
         'use_dynamic_stock',
     ];
     
     public const MAX_STOCK = 2_147_483_647;
+
+    public function imagePath(): ?string
+    {
+        $path = preg_replace('~^/?(?:storage/)?~', '', (string) $this->image);
+
+        return preg_match('~\Aproducts/[^/\\\\\x00-\x1f]+\.(?:jpe?g|png|webp)\z~iu', $path) ? $path : null;
+    }
+
+    public function imageUrl(): ?string
+    {
+        if (! $path = $this->imagePath()) {
+            return null;
+        }
+
+        // Las instalaciones heredadas pueden tener una copia física parcial en public/storage.
+        if (is_file(public_path('storage/'.$path))) {
+            return asset('storage/products/'.rawurlencode(basename($path)));
+        }
+
+        return route('products.image', ['product' => $this, 'v' => sha1($path)]);
+    }
 
     // Relación con Categoría
     public function category()
@@ -61,6 +83,11 @@ class Product extends Model
                 ? min(self::MAX_STOCK, intdiv($available, $required))
                 : 0;
         });
+    }
+
+    public function isLowStock(): bool
+    {
+        return (bool) $this->active && $this->calculated_stock <= (int) ($this->minimum_stock ?? 5);
     }
 
     public static function refreshRecipeStock(array $ingredientIds): void

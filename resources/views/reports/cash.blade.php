@@ -13,10 +13,30 @@
     @include('reports.partials.comparison')
 
     <details class="report-panel">
+        <summary>Movimientos de turno ({{ $movementEntries->count() }})</summary>
+        <dl class="report-context mt-3">
+            <div><dt>Movimientos de efectivo</dt><dd>${{ $movementCash }}</dd></div>
+            <div><dt>Movimientos de tarjeta</dt><dd>${{ $movementCard }}</dd></div>
+            <div><dt>Saldo interno de tarjeta</dt><dd>${{ $cardBalance }}</dd></div>
+        </dl>
+        <div class="max-h-96 overflow-auto mt-3" tabindex="0" role="region" aria-label="Movimientos de turno">
+            @include('reports.movement-rows')
+        </div>
+    </details>
+
+    <details class="report-panel">
         <summary>Otros indicadores de caja</summary>
         <dl class="report-context mt-3">
-            <div><dt>Cortes registrados</dt><dd>{{ $totalCuts }} · {{ $closedCuts }} cerrados · {{ $openCuts }} abiertos</dd></div>
-            <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja</dd></div>
+            <div><dt>Cortes registrados</dt><dd class="flex flex-wrap gap-2">
+                <x-summary-filter class="px-2 py-3">{{ $statusFilter === 'todas' ? "Todos ($totalCuts)" : 'Ver todos' }}</x-summary-filter>
+                @if($statusFilter !== 'abierta')
+                    <x-summary-filter :filter="['status' => 'cerrada']" class="px-2 py-3">{{ $closedCuts }} cerrados</x-summary-filter>
+                @endif
+                @if($statusFilter !== 'cerrada')
+                    <x-summary-filter :filter="['status' => 'abierta']" class="px-2 py-3">{{ $openCuts }} abiertos</x-summary-filter>
+                @endif
+            </dd></div>
+            <div><dt>Flujo neto de efectivo</dt><dd>${{ number_format($cashFlow, 2) }}</dd><dd>Cobros en efectivo - salidas de caja + movimientos de efectivo</dd></div>
             <div><dt>Gastos activos</dt><dd>${{ number_format($expensesTotal, 2) }}</dd></div>
             <div><dt>Ventas en efectivo</dt><dd>${{ number_format($salesCashTotal, 2) }}</dd></div>
             <div><dt>Tickets</dt><dd>{{ $completedOrdersCount }} completados · {{ $cancelledOrdersCount }} cancelados</dd></div>
@@ -212,6 +232,7 @@
                         <th class="px-5 py-4">Corte</th>
                         <th class="px-5 py-4">Apertura / Cierre</th>
                         <th class="px-5 py-4">Usuarios</th>
+                        <th class="px-5 py-4 text-right">Tarjeta interna</th>
                         <th class="px-5 py-4 text-right">Esperado</th>
                         <th class="px-5 py-4 text-right">Contado</th>
                         <th class="px-5 py-4 text-right">Diferencia</th>
@@ -253,6 +274,9 @@
                                 </p>
                             </td>
 
+                            <td class="px-5 py-4 text-right font-bold">
+                                ${{ \App\Support\Decimal::format($row['card_balance_cents']) }}
+                            </td>
                             <td class="px-5 py-4 text-right font-black text-blue-700">
                                 ${{ number_format($row['expected_cash'], 2) }}
                             </td>
@@ -286,7 +310,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="8" class="px-6 py-10 text-center text-stone-400 italic">
+                            <td colspan="9" class="px-6 py-10 text-center text-stone-400 italic">
                                 No se encontraron cortes con los filtros seleccionados.
                             </td>
                         </tr>

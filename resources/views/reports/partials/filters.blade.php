@@ -40,6 +40,9 @@
                 <input name="search" value="{{ $search }}" placeholder="{{ $routeSection === 'sales' ? 'Ticket, cliente o cajero' : 'Número, usuario o notas' }}">
             </label>
         @endisset
+        @if(isset($filterSummary['Detalle']))
+            <input type="hidden" name="detail" value="{{ request('detail') }}">
+        @endif
         <button class="report-action primary" type="submit">Aplicar filtros</button>
     </form>
     <p class="report-note mt-2">Selecciona Personalizado para consultar las fechas indicadas.

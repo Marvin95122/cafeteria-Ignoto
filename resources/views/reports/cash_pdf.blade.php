@@ -352,7 +352,7 @@
                         <div class="metric-value {{ $cashFlow < 0 ? 'red' : 'blue' }}">
                             ${{ number_format($cashFlow, 2) }}
                         </div>
-                        <div class="metric-help">Cobros en efectivo - salidas de caja</div>
+                        <div class="metric-help">Cobros en efectivo - salidas de caja + movimientos de efectivo</div>
                     </td>
 
                     <td>
@@ -566,7 +566,7 @@
 
     <table class="data-table detail-table">
         <thead>
-            @include('reports.partials.pdf-table-heading', ['title' => 'Detalle de cortes', 'columns' => 9])
+            @include('reports.partials.pdf-table-heading', ['title' => 'Detalle de cortes', 'columns' => 10])
             <tr>
                 <th>Corte</th>
                 <th>Estado</th>
@@ -574,6 +574,7 @@
                 <th>Cierre</th>
                 <th>Abrió</th>
                 <th>Cerró</th>
+                <th class="text-right">Tarjeta interna</th>
                 <th class="text-right">Esperado</th>
                 <th class="text-right">Contado</th>
                 <th class="text-right">Diferencia</th>
@@ -597,6 +598,7 @@
                     <td>{{ $row['closed_at'] ? $row['closed_at']->format('d/m/Y h:i A') : 'Caja abierta' }}</td>
                     <td>{{ $row['opened_by'] }}</td>
                     <td>{{ $row['closed_by'] }}</td>
+                    <td class="text-right">${{ \App\Support\Decimal::format($row['card_balance_cents']) }}</td>
                     <td class="text-right">${{ number_format($row['expected_cash'], 2) }}</td>
                     <td class="text-right">
                         {{ $row['actual_cash'] !== null ? '$' . number_format($row['actual_cash'], 2) : 'Pendiente' }}
@@ -607,7 +609,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="9" class="text-center small-muted">No se encontraron cortes.</td>
+                    <td colspan="10" class="text-center small-muted">No se encontraron cortes.</td>
                 </tr>
             @endforelse
         </tbody>
@@ -673,6 +675,8 @@
         </tbody>
     </table>
 
+
+    @include('reports.movement-rows', ['pdfMovements' => true])
 
     @include('reports.refund-rows', ['pdfRefunds' => true])
 </div>

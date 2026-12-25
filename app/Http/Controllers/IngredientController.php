@@ -29,6 +29,14 @@ class IngredientController extends Controller
             if ($request->status === 'inactive') {
                 $query->where('active', false);
             }
+
+            if ($request->status === 'low') {
+                $query->lowStock();
+            }
+
+            if ($request->status === 'normal') {
+                $query->where('active', true)->whereColumn('current_quantity', '>', 'minimum_stock');
+            }
         }
 
         $ingredients = $query->paginate(10)->withQueryString();
@@ -36,9 +44,7 @@ class IngredientController extends Controller
         $totalIngredients = Ingredient::count();
         $activeIngredients = Ingredient::where('active', true)->count();
         $inactiveIngredients = Ingredient::where('active', false)->count();
-        $lowStockIngredients = Ingredient::where('active', true)
-            ->where('current_quantity', '<', 500)
-            ->count();
+        $lowStockIngredients = Ingredient::lowStock()->count();
 
         return view('ingredients.index', compact(
             'ingredients',
@@ -56,7 +62,8 @@ class IngredientController extends Controller
 
     public function store(Request $request)
     {
-        Ingredient::create($this->ingredientData($request));
+        $data = $this->ingredientData($request);
+        Ingredient::create($data + ['minimum_stock' => Ingredient::defaultMinimumStock($data['unit'])]);
 
         return redirect()->route('ingredients.index')
             ->with('success', 'Ingrediente registrado correctamente (Convertido a unidad base).');
@@ -92,6 +99,12 @@ class IngredientController extends Controller
                 }
             }
 
+            // Una petición antigua sin umbral no debe sobrescribir la
+            // configuración individual, salvo cambio de unidad base.
+            if (! isset($data['minimum_stock']) && isset($data['unit']) && $data['unit'] !== $ingredient->unit) {
+                $data['minimum_stock'] = Ingredient::defaultMinimumStock($data['unit']);
+            }
+
             $ingredient->update($data + ['active' => $request->has('active')]);
             Product::refreshRecipeStock([$ingredient->id]);
         });
@@ -107,9 +120,13 @@ class IngredientController extends Controller
             'name' => 'required|string|max:255',
             'unit' => 'required|string|in:g,ml,kg,l,pza',
             'current_quantity' => ['required', Decimal::rule(max: intdiv(Decimal::MAX_AMOUNT, $factor))],
+            'minimum_stock' => ['sometimes', 'required', Decimal::rule(max: intdiv(Decimal::MAX_AMOUNT, $factor))],
         ]);
 
         $data['current_quantity'] = Decimal::format(Decimal::hundredths($data['current_quantity']) * $factor);
+        if (isset($data['minimum_stock'])) {
+            $data['minimum_stock'] = Decimal::format(Decimal::hundredths($data['minimum_stock']) * $factor);
+        }
         $data['unit'] = match ($data['unit']) {
             'kg' => 'g',
             'l' => 'ml',
